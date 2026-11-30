@@ -26,6 +26,7 @@ from attendance.statutory import (
     PROFESSIONAL_TAX_SLABS,
     STATUTORY_RULES,
     esi_contributions,
+    esi_covered,
     esi_coverage_wage,
     pf_contributions,
     professional_tax,
@@ -1801,18 +1802,16 @@ def yearly_ctc(salary_record, employee, result=None):
         "employee": Decimal("0"), "employer": Decimal("0"),
         "admin": Decimal("0"), "edli": Decimal("0"),
     }
-    # CTC uses the contracted monthly salary as the ESI wage. Attendance and LOP
-    # continue to control the separate statutory values used in actual payroll.
-    # Whether ESI applies at all follows the month's payroll when there is one, so
-    # a slip never prices in an ESIC contribution its own deductions do not show,
-    # including on months finalized before coverage moved to the wage definition.
+    # CTC uses the full contracted ESI base for the month. Use recorded coverage
+    # on existing payroll results so the slip follows the contributions on that run.
+    coverage_wage = esi_coverage_wage(employee, monthly_salary, rules)
+    ctc_esi_wage = coverage_wage if rules["ESI_USES_BASIC"] else monthly_salary
     recorded = [getattr(result, field, None) for field in ("esi_wage", "esi_employee", "esi_employer")] if result is not None else []
     if any(value is not None for value in recorded):
         esi_covered_this_month = any(Decimal(value or 0) > 0 for value in recorded)
     else:
-        esi_covered_this_month = esi_contributions(
-            monthly_salary, esi_coverage_wage(employee, monthly_salary), rules)["covered"]
-    esi = esi_contributions(monthly_salary, monthly_salary, {**rules, "ESI_WAGE_CEILING": Decimal("Infinity")}) \
+        esi_covered_this_month = esi_covered(coverage_wage, rules)
+    esi = esi_contributions(ctc_esi_wage, coverage_wage, {**rules, "ESI_WAGE_CEILING": Decimal("Infinity")}) \
         if employee and employee.esic_enabled and esi_covered_this_month else {
         "employee": Decimal("0"), "employer": Decimal("0"),
     }

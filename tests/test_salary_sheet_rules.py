@@ -2,6 +2,8 @@
 from datetime import date, datetime
 from decimal import Decimal
 
+import pytest
+
 from attendance import db
 from attendance.models import Employee, PayrollMonth, PayrollResult, SalaryRecord
 from attendance.payroll_rules import round_net_pay
@@ -72,3 +74,43 @@ def test_employee_above_21000_gross_is_covered_when_wages_without_hra_are_not(ap
         # Contribution is 0.75% of the gross wage, rounded up: 22,300 -> 168.
         assert Decimal(result.esi_employee) == Decimal("168")
         assert Decimal(result.esi_wage) == Decimal("22300.00")
+
+
+@pytest.mark.parametrize(
+    "basic, esic_enabled, employee_share",
+    [
+        ("13700", True, "100"),
+        ("21000", True, "0"),
+        ("21125", True, "0"),
+        ("18525", False, "0"),
+    ],
+)
+def test_october_esic_uses_earned_basic_with_a_contracted_basic_cutoff(app, basic, esic_enabled, employee_share):
+    month = "2026-10"
+    with app.app_context():
+        seed(salary="28500", minutes={6: 500, 7: 600}, joined_on=date(2026, 10, 2), month=month)
+        employee = db.session.get(Employee, "5")
+        employee.basic_salary = Decimal(basic)
+        employee.hra = Decimal("28500") - employee.basic_salary
+        employee.esic_enabled = esic_enabled
+        db.session.commit()
+
+        result, _days = calculate(month)
+        assert result.lop_days == Decimal("1")
+        assert result.less_hours_deduction > 0
+        assert result.ot_amount > 0
+        assert result.esi_employee == Decimal(employee_share)
+        if employee_share == "0":
+            assert result.esi_wage == 0
+            assert result.esi_employer == 0
+        else:
+            assert result.esi_wage == Decimal("13258.07")
+            assert result.esi_employer == Decimal("431")
+
+
+def test_october_ctc_uses_contracted_basic_for_esi():
+    from attendance.reports import yearly_ctc
+
+    salary = SalaryRecord(payroll_month="2026-10", salary=Decimal("18000"))
+    employee = Employee(basic_salary=Decimal("13700"), hra=Decimal("4300"), esic_enabled=True)
+    assert yearly_ctc(salary, employee) == Decimal("221352.00")

@@ -13,7 +13,8 @@
 </div>
 
 <div class="metrics mb-4">
-  <div class="metric"><span>Start Date</span><strong>{{ loan.start_date }}</strong></div>
+  <div class="metric"><span>Loan Start Date</span><strong>{{ loan.start_date }}</strong></div>
+  <div class="metric"><span>Deduction Start Month</span><strong>{{ first_deduction_month }}</strong></div>
   <div class="metric"><span>Expected End Date</span><strong>{{ end_date or "N/A" }}</strong></div>
   <div class="metric"><span>Loan Amount</span><strong>{{ loan.amount }}</strong></div>
   <div class="metric"><span>Paid Before {{ month }}</span><strong>{{ paid }}</strong></div>

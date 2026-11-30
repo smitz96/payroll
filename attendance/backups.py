@@ -9,6 +9,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 from flask import current_app
 
 from attendance import db
+from attendance.loans import ensure_deduction_month_columns
 from attendance.utils import app_version
 
 BACKUP_FORMAT = "smartfill-full-backup"
@@ -115,6 +116,7 @@ def restore_full_backup_archive(path):
         db.session.remove()
         db.engine.dispose()
         shutil.copy2(restored_database, current_database)
+        ensure_deduction_month_columns()
 
         for directory_name in FILE_DIRECTORIES:
             destination = app_root / directory_name

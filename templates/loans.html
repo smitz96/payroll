@@ -32,6 +32,10 @@
       <input class="form-control" type="date" name="start_date" required>
     </div>
     <div class="col-md-6">
+      <label class="form-label" for="loanDeductionStartMonth">Deduction Start Month</label>
+      <input class="form-control" id="loanDeductionStartMonth" type="month" name="deduction_start_month" placeholder="YYYY-MM" pattern="[0-9]{4}-[0-9]{2}" required>
+    </div>
+    <div class="col-md-6">
       <label class="form-label">Loan Amount</label>
       <input class="form-control" name="amount" inputmode="decimal" required>
     </div>
@@ -62,7 +66,7 @@
   </div>
   <div class="table-responsive">
     <table class="table table-sm smart-table">
-      <thead><tr><th>Sr.</th><th>Loan</th><th>Employee</th><th>Start Date</th><th>Current Installment</th><th>Pending loan amount</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Sr.</th><th>Loan</th><th>Employee</th><th>Loan Start Date</th><th>Deduction Start Month</th><th>Current Installment</th><th>Pending loan amount</th><th>Status</th><th></th></tr></thead>
       <tbody>
         {% for row in in_progress_rows %}
         {% set loan = row.loan %}
@@ -72,13 +76,14 @@
           <td><a href="{{ url_for('loans.detail', loan_id=loan.id, month=month) }}">Loan #{{ loan.id }}</a></td>
           <td>{{ loan.employee_id }} - {{ employee.name if employee else "Unknown" }}</td>
           <td>{{ loan.start_date }}</td>
+          <td>{{ row.first_deduction_month }}</td>
           <td>{{ row.installment }}</td>
           <td><strong>{{ row.pending }}</strong></td>
           <td><span class="badge text-bg-success">In Progress</span></td>
           <td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('reports.loan_pdf', loan_id=loan.id, month=month) }}" target="_blank" rel="noopener">PDF</a></td>
         </tr>
         {% else %}
-        <tr><td colspan="8" class="text-muted">No current loan in progress.</td></tr>
+        <tr><td colspan="9" class="text-muted">No current loan in progress.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -91,7 +96,7 @@
 </div>
 <div class="table-responsive">
 <table class="table table-sm smart-table">
-  <thead><tr><th>Sr.</th><th>Loan</th><th>Employee</th><th>Start Date</th><th>Loan Amount</th><th>Pending</th><th>This Month</th><th>Status</th><th>Action</th></tr></thead>
+  <thead><tr><th>Sr.</th><th>Loan</th><th>Employee</th><th>Loan Start Date</th><th>Deduction Start Month</th><th>Loan Amount</th><th>Pending</th><th>This Month</th><th>Status</th><th>Action</th></tr></thead>
   <tbody>
     {% for row in loan_rows %}
     {% set loan = row.loan %}
@@ -101,6 +106,7 @@
       <td><a href="{{ url_for('loans.detail', loan_id=loan.id, month=month) }}">Loan #{{ loan.id }}</a></td>
       <td>{{ loan.employee_id }} - {{ employee.name if employee else "Unknown" }}</td>
       <td>{{ loan.start_date }}</td>
+      <td>{{ row.first_deduction_month }}</td>
       <td>{{ loan.amount }}</td>
       <td>{{ row.pending }}</td>
       <td>{{ row.installment }}</td>
@@ -122,7 +128,7 @@
       </td>
     </tr>
     {% else %}
-    <tr><td colspan="9" class="text-muted">No loans found.</td></tr>
+    <tr><td colspan="10" class="text-muted">No loans found.</td></tr>
     {% endfor %}
   </tbody>
 </table>

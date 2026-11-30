@@ -1,23 +1,11 @@
-from datetime import date
 from decimal import Decimal
 
+from attendance.loans import add_months, month_ym
 from attendance.models import AdvanceSalary
 
 
-def add_months(month_start, count):
-    year = month_start.year + ((month_start.month - 1 + count) // 12)
-    month = ((month_start.month - 1 + count) % 12) + 1
-    return date(year, month, 1)
-
-
-def month_start_from_ym(month):
-    year, month_number = (int(part) for part in month.split("-"))
-    return date(year, month_number, 1)
-
-
 def deduction_month_for_advance(advance):
-    advance_month = date(advance.advance_date.year, advance.advance_date.month, 1)
-    return add_months(advance_month, 1).strftime("%Y-%m")
+    return advance.deduction_month or month_ym(add_months(advance.advance_date.replace(day=1), 1))
 
 
 def advances_for_payroll_month(employee_id, month):

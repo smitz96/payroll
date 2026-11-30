@@ -16,7 +16,7 @@ from attendance.parser import import_attendance_csv, import_salary_csv
 from attendance.reports import build_attendance_summary_pdf, build_employee_pdf
 from attendance.utils import parse_duration
 from attendance.utils import app_version
-from attendance.loans import loan_installment_for_employee
+from attendance.loans import loan_installment_for_employee, loan_repayment_schedule
 from routes.payroll import attendance_display_status, employee_attendance_rows, previous_calendar_month
 
 
@@ -1094,7 +1094,8 @@ def test_employee_detail_common_save_recalculates_adjustment_and_loan(client, ap
         assert "Loan: 0.00 -> 500.00" in audit.detail
 
 
-def test_loan_module_creates_loan_and_payroll_deducts_installment(client, app):
+@pytest.mark.parametrize("selected_month", ["2026-07", "2026-09"])
+def test_loan_module_creates_loan_and_payroll_deducts_installment(client, app, selected_month):
     with app.app_context():
         db.session.add(Employee(id="5", name="Worker"))
         db.session.commit()
@@ -1103,15 +1104,21 @@ def test_loan_module_creates_loan_and_payroll_deducts_installment(client, app):
         "action": "create",
         "employee_id": "5",
         "start_date": "2026-07-01",
+        "deduction_start_month": selected_month,
         "amount": "12000",
         "tenure_months": "12",
         "monthly_deduction": "1000",
         "notes": "advance",
     }, follow_redirects=True)
-    assert b"Loan created successfully" in response.data
+    assert f"Deductions start in payroll month {selected_month}".encode() in response.data
     with app.app_context():
         loan = Loan.query.filter_by(employee_id="5").one()
         assert loan.monthly_deduction == Decimal("1000.00")
+        assert loan.deduction_start_month == selected_month
+        prior_month = "2026-06" if selected_month == "2026-07" else "2026-08"
+        assert loan_installment_for_employee("5", prior_month) == Decimal("0.00")
+        assert loan_installment_for_employee("5", selected_month) == Decimal("1000.00")
+        assert loan_repayment_schedule(loan, selected_month)[0]["month"] == selected_month
         assert AuditLog.query.filter_by(action="Loan Created").count() == 1
 
 
@@ -1183,21 +1190,61 @@ def test_interest_free_loan_deducts_until_repaid_and_caps_final_installment(app)
         assert loan_installment_for_employee("5", "2026-05") == Decimal("0.00")
 
 
-def test_advance_salary_deducts_from_next_month_payroll(client, app):
+@pytest.mark.parametrize("selected_month, expected_month", [(None, "2026-08"), ("2026-07", "2026-07"), ("2026-06", "2026-06")])
+def test_advance_salary_deducts_in_payroll_month(client, app, selected_month, expected_month):
     with app.app_context():
         db.session.add(Employee(id="5", name="Worker"))
         db.session.commit()
     client.post("/login", data={"username": "admin", "password": "12345"})
-    response = client.post("/advances", data={
+    form = {
         "employee_id": "5",
         "advance_date": "2026-07-15",
         "amount": "2500",
         "notes": "festival",
-    }, follow_redirects=True)
-    assert b"deduct in payroll month 2026-08" in response.data
+    }
+    if selected_month is not None:
+        form["deduction_month"] = selected_month
+    response = client.post("/advances", data=form, follow_redirects=True)
+    assert f"deduct in payroll month {expected_month}".encode() in response.data
     with app.app_context():
-        assert AdvanceSalary.query.filter_by(employee_id="5").count() == 1
+        assert AdvanceSalary.query.filter_by(employee_id="5").one().deduction_month == selected_month
         assert AuditLog.query.filter_by(action="Advance Salary Created").count() == 1
+
+
+@pytest.mark.parametrize(
+    "endpoint, month_field, other_fields, selected_month, locked_group, expected_lock",
+    [
+        ("/advances", "deduction_month", {"advance_date": "2026-10-17"}, "2026-10", "daily", True),
+        ("/advances", "deduction_month", {"advance_date": "2026-09-17"}, None, "daily", True),
+        ("/advances", "deduction_month", {"advance_date": "2026-10-17"}, "2026-10", "monthly", False),
+        ("/loans", "deduction_start_month", {"start_date": "2026-10-17"}, "2026-10", "daily", True),
+        ("/loans", "deduction_start_month", {"start_date": "2026-09-17"}, "2026-09", "daily", True),
+        ("/loans", "deduction_start_month", {"start_date": "2026-10-17"}, "2026-10", "monthly", False),
+    ],
+)
+def test_deduction_creation_respects_payroll_group_locks(
+    client, app, endpoint, month_field, other_fields, selected_month, locked_group, expected_lock
+):
+    with app.app_context():
+        db.session.add(Employee(id="5", name="Worker", normalized_salary_type="DAILY"))
+        db.session.add(PayrollMonth(month="2026-10", **{f"{locked_group}_finalized_at": datetime.utcnow()}))
+        db.session.commit()
+
+    client.post("/login", data={"username": "admin", "password": "12345"})
+    form = {"employee_id": "5", "amount": "1500", **other_fields}
+    if endpoint == "/loans":
+        form.update(tenure_months="2", monthly_deduction="750")
+    if selected_month:
+        form[month_field] = selected_month
+    response = client.post(endpoint, data=form, follow_redirects=True)
+
+    assert (b"Payroll for 2026-10 is finalized for this employee" in response.data) is expected_lock
+    with app.app_context():
+        model = Loan if endpoint == "/loans" else AdvanceSalary
+        audit_action = "Loan Created" if endpoint == "/loans" else "Advance Salary Created"
+        expected_records = 0 if expected_lock else 1
+        assert model.query.count() == expected_records
+        assert AuditLog.query.filter_by(action=audit_action).count() == expected_records
 
 
 def test_advance_salary_delete_requires_confirmation_and_logs(client, app):
@@ -1230,13 +1277,14 @@ def test_advance_salary_delete_requires_confirmation_and_logs(client, app):
         assert AuditLog.query.filter_by(action="Advance Salary Deleted").count() == 1
 
 
-def test_payroll_summary_includes_loan_and_advance_deductions(app):
+@pytest.mark.parametrize("selected_month, issue_month", [(None, 7), ("2026-08", 8), ("2026-08", 6)])
+def test_payroll_summary_includes_loan_and_advance_deductions(app, selected_month, issue_month):
     with app.app_context():
         db.session.add(PayrollMonth(month="2026-08"))
         db.session.add(Employee(id="5", name="Worker"))
         db.session.add(WeekOffRule(employee_id="5", confirmed_at=datetime.utcnow()))
-        db.session.add(Loan(employee_id="5", start_date=date(2026, 7, 1), amount=Decimal("12000"), tenure_months=12, monthly_deduction=Decimal("1000")))
-        db.session.add(AdvanceSalary(employee_id="5", advance_date=date(2026, 7, 15), amount=Decimal("2500"), notes="festival"))
+        db.session.add(Loan(employee_id="5", start_date=date(2026, issue_month, 1), deduction_start_month=selected_month, amount=Decimal("12000"), tenure_months=12, monthly_deduction=Decimal("1000")))
+        db.session.add(AdvanceSalary(employee_id="5", advance_date=date(2026, issue_month, 15), deduction_month=selected_month, amount=Decimal("2500"), notes="festival"))
         db.session.add(AttendanceRecord(payroll_month="2026-08", employee_id="5", employee_name="Worker", date=date(2026, 8, 3), day="Monday", raw_working_hours="9h 00m", actual_minutes=parse_duration("9h 00m"), parse_status="OK"))
         db.session.add(SalaryRecord(payroll_month="2026-08", employee_id="5", name="Worker", salary_type="Monthly", normalized_salary_type="MONTHLY", salary=Decimal("30000"), adjustment=Decimal("0"), loan=Decimal("0")))
         db.session.commit()

@@ -155,6 +155,11 @@ def employee_locked(month, employee_id):
     return is_group_finalized(payroll_month, group)
 
 
+def ensure_deduction_month_open(month, employee_id):
+    if employee_locked(month, employee_id):
+        raise ValueError(f"Payroll for {month} is finalized for this employee. Select an open payroll month.")
+
+
 def group_summary(month, payroll_month):
     """Per-group state for the payroll month page."""
     summary = []

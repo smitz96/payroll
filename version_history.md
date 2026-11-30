@@ -1,8 +1,15 @@
 # Version History
 
-## V1.19
+## V1.20
 
 Current version.
+
+- Choose the payroll month for salary advances and the first installment month for loans. Existing entries use their original schedules.
+- New advances and loans are blocked when a deduction would fall in a finalized payroll month for the employee's wage group.
+- From October 2026, ESIC applies to Monthly employees with ESIC enabled and contracted Basic below ₹21,000. Both shares use earned Basic after loss of pay. Each share is rounded up to the next whole rupee.
+- Yearly CTC uses contracted Basic for ESIC from October 2026.
+
+## V1.19
 
 Rule changes from the payroll office's corrected August 2026 salary sheet:
 

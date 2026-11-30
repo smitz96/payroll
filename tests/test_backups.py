@@ -1,11 +1,14 @@
+import sqlite3
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
+
 from app import create_app
 from attendance import db
-from attendance.models import AuditLog, Employee, User
+from attendance.models import AdvanceSalary, AuditLog, Employee, Loan, User
 
 
 def file_database_app(path):
@@ -38,14 +41,20 @@ def test_full_backup_download_contains_manifest_and_database(tmp_path, monkeypat
         assert archive.read("database.sqlite").startswith(b"SQLite format 3\x00")
 
 
-def test_restore_backup_requires_password_phrase_and_replaces_database(tmp_path, monkeypatch):
+@pytest.mark.parametrize("legacy_schema", [False, True])
+def test_restore_backup_requires_password_phrase_and_replaces_database(tmp_path, monkeypatch, legacy_schema):
     monkeypatch.setattr("attendance.backups.FILE_DIRECTORIES", ())
-    source_app = file_database_app(tmp_path / "source.db")
+    source_path = tmp_path / "source.db"
+    source_app = file_database_app(source_path)
     with source_app.app_context():
         db.session.add(Employee(id="5", name="Restored Worker", salary_type="Monthly", normalized_salary_type="MONTHLY", salary=Decimal("30000")))
         db.session.commit()
         from attendance.backups import build_full_backup_archive
 
+        if legacy_schema:
+            with sqlite3.connect(source_path) as connection:
+                connection.execute("ALTER TABLE loan DROP COLUMN deduction_start_month")
+                connection.execute("ALTER TABLE advance_salary DROP COLUMN deduction_month")
         backup_path = tmp_path / "backup.zip"
         build_full_backup_archive(backup_path)
 
@@ -88,6 +97,8 @@ def test_restore_backup_requires_password_phrase_and_replaces_database(tmp_path,
         assert db.session.get(Employee, "5").name == "Restored Worker"
         assert db.session.get(Employee, "9") is None
         assert db.session.get(User, 1).username == "admin"
+        assert Loan.query.count() == 0
+        assert AdvanceSalary.query.count() == 0
         audit = AuditLog.query.filter_by(action="Backup Restored").one()
         assert audit.actor == "admin"
 

@@ -5,11 +5,15 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from attendance import db
 from attendance.authentication import current_username, login_required
 from attendance.loans import (
+    ensure_loan_deduction_months_open,
+    loan_deduction_start,
     loan_installment_for_loan,
     loan_paid_before_month,
     loan_pending_after_month,
     loan_remaining_before_month,
     loan_repayment_schedule,
+    month_ym,
+    parse_deduction_month,
     parse_money,
     parse_tenure,
 )
@@ -36,21 +40,34 @@ def index():
                 if not employee:
                     raise ValueError("Employee is required.")
                 start_date = parse_csv_date(request.form.get("start_date", ""))
+                selected_month = request.form.get("deduction_start_month")
+                if selected_month is not None:
+                    selected_month = parse_deduction_month(selected_month, "Deduction start month")
                 amount = parse_money(request.form.get("amount"), "Loan amount")
                 tenure = parse_tenure(request.form.get("tenure_months"))
                 monthly = parse_money(request.form.get("monthly_deduction"), "Monthly deduction")
                 if monthly <= 0:
                     raise ValueError("Monthly deduction must be greater than zero.")
                 notes = request.form.get("notes", "").strip()
-                loan = Loan(employee_id=employee.id, start_date=start_date, amount=amount, tenure_months=tenure, monthly_deduction=monthly, notes=notes)
+                loan = Loan(
+                    employee_id=employee.id,
+                    start_date=start_date,
+                    deduction_start_month=selected_month,
+                    amount=amount,
+                    tenure_months=tenure,
+                    monthly_deduction=monthly,
+                    notes=notes,
+                )
                 db.session.add(loan)
                 db.session.flush()
+                first_month = month_ym(loan_deduction_start(loan))
+                ensure_loan_deduction_months_open(loan, first_month)
                 db.session.add(AuditLog(
                     actor=current_username(),
                     action="Loan Created",
-                    detail=f"Loan #{loan.id}; Employee ID {employee.id}; Amount {amount}; Tenure {tenure}; Monthly Deduction {monthly}; Start {start_date}",
+                    detail=f"Loan #{loan.id}; Employee ID {employee.id}; Amount {amount}; Tenure {tenure}; Monthly Deduction {monthly}; Start {start_date}; Deduction Start Month {first_month}",
                 ))
-                flash("Loan created successfully.", "success")
+                flash(f"Loan created successfully. Deductions start in payroll month {first_month}.", "success")
             elif action == "deactivate":
                 loan = db.session.get(Loan, int(request.form.get("loan_id")))
                 if not loan:
@@ -86,6 +103,7 @@ def index():
         pending = loan_pending_after_month(loan, month)
         loan_rows.append({
             "loan": loan,
+            "first_deduction_month": month_ym(loan_deduction_start(loan)),
             "paid": loan_paid_before_month(loan, month),
             "remaining": loan_remaining_before_month(loan, month),
             "pending": pending,
@@ -110,6 +128,7 @@ def detail(loan_id):
         "loan_detail.html",
         employee=employee,
         loan=loan,
+        first_deduction_month=month_ym(loan_deduction_start(loan)),
         month=month,
         paid=loan_paid_before_month(loan, month),
         remaining=loan_remaining_before_month(loan, month),

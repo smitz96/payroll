@@ -8,7 +8,7 @@ from attendance.models import AttendanceOverride, AttendanceRecord, Employee, Ho
 from attendance.advances import advance_deduction_for_employee
 from attendance.loans import loan_installment_for_employee, loan_pending_after_month_for_employee
 from attendance.settings import DAILY_BONUS_RULES as BONUS_CFG
-from attendance.statutory import esi_coverage_wage, professional_tax, statutory_for_employee, statutory_rules_for
+from attendance.statutory import professional_tax, statutory_for_employee, statutory_rules_for
 from attendance.settings import MONTHLY_RULES as CFG
 from attendance.utils import LEAVE_DAY_PRECISION, ceil_to_interval, floor_to_interval, minutes_to_duration, minutes_to_working_day_shortage, money, truncate_leave_days
 from attendance.shifts import DEFAULT_SHIFT, format_threshold, shift_for_date
@@ -282,26 +282,17 @@ class MonthlyPayrollRule(PayrollRule):
         leave_encashment = daily_rate * leave_encashment_days
         closing_leave = (closing_leave_before_encashment - leave_encashment_days).quantize(LEAVE_DAY_PRECISION)
         manual_deduction = abs(manual) if manual < 0 else Decimal("0")
-        # PF follows earned basic wages only. Short hours remains a separate
-        # deduction line, so it does not also shrink the PF wage base.
+        # Loss of pay reduces earned Basic. Short hours is a separate deduction.
         earned_wage_before_short_hours = salary - lop_deduction
         earned_ratio = earned_wage_before_short_hours / salary if salary else Decimal("0")
         earned_basic = max(Decimal("0"), Decimal(employee.basic_salary or 0) if employee else Decimal("0")) * earned_ratio
-        # ESI and professional tax follow the actual wage payable for the month.
+        # Professional tax follows earned wages after short-hours deductions.
         earned_wage = earned_wage_before_short_hours - less_deduction
         pf, esi = statutory_for_employee(
             employee,
             earned_basic=earned_basic,
-            # Overtime is part of ESI wages but must not decide coverage, so the
-            # eligibility figure deliberately leaves it out.
-            esi_contribution_wage=earned_wage + ot_amount,
-            # Coverage is a property of the wage rate and is fixed for the
-            # contribution period. Testing the ceiling against what was earned would
-            # enrol an employee above the ceiling for any month they took enough
-            # unpaid leave, and drop them again the month after.
-            # Coverage uses the wage definition, which leaves out HRA up to half
-            # of pay; the contribution is still on the gross wage above.
-            esi_eligibility_wage=esi_coverage_wage(employee, salary),
+            contracted_salary=salary,
+            earned_gross_with_ot=earned_wage + ot_amount,
             cfg=statutory_rules_for(salary_record.payroll_month),
         )
         # Gujarat professional tax is charged on the wage actually earned, so a month

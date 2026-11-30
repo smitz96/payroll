@@ -1,5 +1,6 @@
 """Regression tests for payroll logic bugs found by probing the rules with scenarios."""
-from datetime import date, datetime
+from calendar import monthrange
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -21,39 +22,40 @@ def clock(minutes):
 
 
 def seed(wage="MONTHLY", salary="31000", minutes=None, overrides=None, holidays=(), opening=None,
-         joined_on=None, left_on=None):
-    """One employee for July 2026. `minutes` maps a day to minutes worked from 9:30
+         joined_on=None, left_on=None, month=MONTH):
+    """One employee for a month. `minutes` maps a day to minutes worked from 9:30
     (None = no punches); unlisted days are 9 hours, Sundays off."""
-    db.session.add(PayrollMonth(month=MONTH))
+    first_day = date.fromisoformat(f"{month}-01")
+    db.session.add(PayrollMonth(month=month))
     db.session.add(Employee(id="5", name="Worker", salary_type=wage.title(), normalized_salary_type=wage,
                             salary=Decimal(salary), joined_on=joined_on, left_on=left_on))
     db.session.add(WeekOffRule(employee_id="5", confirmed_at=datetime.utcnow()))
-    db.session.add(SalaryRecord(payroll_month=MONTH, employee_id="5", name="Worker", salary_type=wage.title(),
+    db.session.add(SalaryRecord(payroll_month=month, employee_id="5", name="Worker", salary_type=wage.title(),
                                 normalized_salary_type=wage, salary=Decimal(salary)))
     for day in holidays:
-        db.session.add(Holiday(date=date(2026, 7, day), name="Holiday"))
+        db.session.add(Holiday(date=first_day.replace(day=day), name="Holiday"))
     if opening is not None:
-        db.session.add(PayrollResult(payroll_month="2026-06", employee_id="5", payroll_rule_type="MONTHLY",
+        db.session.add(PayrollResult(payroll_month=(first_day - timedelta(days=1)).strftime("%Y-%m"), employee_id="5", payroll_rule_type="MONTHLY",
                                      calculation_status="Calculated", closing_leave=opening))
-    for day in range(1, 32):
-        when = date(2026, 7, day)
+    for day in range(1, monthrange(first_day.year, first_day.month)[1] + 1):
+        when = first_day.replace(day=day)
         worked = (minutes or {}).get(day, 540 if when.weekday() != 6 else None)
         if worked is None:
-            db.session.add(AttendanceRecord(payroll_month=MONTH, employee_id="5", date=when, day=when.strftime("%A"),
+            db.session.add(AttendanceRecord(payroll_month=month, employee_id="5", date=when, day=when.strftime("%A"),
                                             parse_status="NEEDS_REVIEW", warning="Missing punch and working hours"))
         else:
             punches = [clock(570), clock(570 + worked)]
-            db.session.add(AttendanceRecord(payroll_month=MONTH, employee_id="5", date=when, day=when.strftime("%A"),
+            db.session.add(AttendanceRecord(payroll_month=month, employee_id="5", date=when, day=when.strftime("%A"),
                                             first_punch=punches[0], last_punch=punches[1], punches_json=punches,
                                             actual_minutes=worked, raw_working_hours="x", parse_status="OK"))
     for day, status in (overrides or {}).items():
-        db.session.add(AttendanceOverride(payroll_month=MONTH, employee_id="5", date=date(2026, 7, day), manual_status=status))
+        db.session.add(AttendanceOverride(payroll_month=month, employee_id="5", date=first_day.replace(day=day), manual_status=status))
     db.session.commit()
 
 
-def calculate():
-    calculate_payroll_month(MONTH)
-    result = PayrollResult.query.filter_by(payroll_month=MONTH, employee_id="5").one()
+def calculate(month=MONTH):
+    calculate_payroll_month(month)
+    result = PayrollResult.query.filter_by(payroll_month=month, employee_id="5").one()
     return result, {row["date"]: row for row in result.detail_json}
 
 

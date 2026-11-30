@@ -7,6 +7,7 @@ from flask_wtf.csrf import CSRFError
 from attendance import db
 from attendance.authentication import init_admin_user
 from attendance.employee_defaults import backfill_default_weekoffs
+from attendance.loans import ensure_deduction_month_columns
 from attendance.shifts import ensure_default_shift
 from attendance.utils import format_ist_datetime, format_percent, money_text
 from config import Config
@@ -265,6 +266,7 @@ def create_app(test_config=None):
     with app.app_context():
         from attendance import models  # noqa: F401
         db.create_all()
+        ensure_deduction_month_columns()
         ensure_schema_columns()
         init_admin_user()
         ensure_default_shift()

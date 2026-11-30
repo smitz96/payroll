@@ -37,6 +37,8 @@ STATUTORY_RULES = {
     "ESI_WAGE_CEILING": Decimal("21000"),
 }
 
+ESI_BASIC_WAGE_START_MONTH = "2026-10"
+
 # PF wage ceiling by the first payroll month it applies to, newest first. S.O.
 # 5109(E) raised it from 15,000 to 25,000 with effect from 17 September 2026; the
 # whole of the September 2026 payroll month is calculated on the new ceiling. Pension
@@ -63,7 +65,11 @@ def statutory_rules_for(payroll_month):
     A finalized month keeps the ceiling it was paid on, including on salary slips
     that recompute figures when they are opened.
     """
-    return {**STATUTORY_RULES, "PF_WAGE_CEILING": pf_wage_ceiling_for(payroll_month)}
+    return {
+        **STATUTORY_RULES,
+        "PF_WAGE_CEILING": pf_wage_ceiling_for(payroll_month),
+        "ESI_USES_BASIC": bool(payroll_month and payroll_month >= ESI_BASIC_WAGE_START_MONTH),
+    }
 
 
 # Gujarat professional tax, as notified from 1 April 2022: nil up to 12,000 a month
@@ -83,7 +89,7 @@ STATUTORY_RULE_LABELS = {
     "PF_ADMIN_MINIMUM_PER_MONTH": ("PF admin minimum", "Establishment-level floor for the monthly admin charge."),
     "ESI_EMPLOYEE_PERCENT": ("ESI employee share", "Deducted from the employee's salary."),
     "ESI_EMPLOYER_PERCENT": ("ESI employer share", "Paid by the company on top of salary."),
-    "ESI_WAGE_CEILING": ("ESI wage ceiling", "Coverage is decided on the monthly wage excluding HRA (HRA beyond half of pay counts as wage). Above this the employee is outside ESI coverage; the contribution itself is on the gross wage."),
+    "ESI_WAGE_CEILING": ("ESI wage ceiling", "From October 2026, contracted Basic must be below this amount. Contributions use earned Basic after loss of pay."),
 }
 
 RUPEE = Decimal("1")
@@ -135,35 +141,27 @@ def pf_contributions(earned_basic, cfg=None):
     }
 
 
-def esi_coverage_wage(employee, salary):
-    """The monthly wage that decides ESI coverage, under the Code on Social Security.
-
-    "Wages" leave out HRA, but only up to half of total pay: the code adds back any
-    excluded allowance beyond 50% of remuneration. So someone on 22,300 with 7,805
-    HRA has a coverage wage of 14,495 and is inside the 21,000 ceiling. ESIC applied
-    this definition to coverage from its circular of 10 December 2025.
-    """
+def esi_coverage_wage(employee, salary, cfg=None):
+    """Return the contracted wage used for the payroll month's ESI cutoff."""
+    if cfg and cfg.get("ESI_USES_BASIC"):
+        return Decimal(employee.basic_salary or 0) if employee else Decimal("0")
+    # Earlier payroll months exclude HRA up to half of contracted gross pay.
     salary = Decimal(salary or 0)
     hra = max(Decimal("0"), Decimal(getattr(employee, "hra", 0) or 0)) if employee else Decimal("0")
     return salary - min(hra, salary / 2)
 
 
 def esi_covered(eligibility_wage, cfg=None):
-    """Whether the employee is inside ESI coverage this month.
-
-    Coverage is decided on the monthly wage excluding overtime; overtime counts
-    towards the contribution but must not push someone out of the scheme.
-    """
+    """Apply the wage ceiling for this month's coverage rule."""
     cfg = cfg or STATUTORY_RULES
-    return Decimal(eligibility_wage or 0) <= cfg["ESI_WAGE_CEILING"]
+    wage = Decimal(eligibility_wage or 0)
+    if cfg.get("ESI_USES_BASIC"):
+        return wage < cfg["ESI_WAGE_CEILING"]
+    return wage <= cfg["ESI_WAGE_CEILING"]
 
 
 def esi_contributions(contribution_wage, eligibility_wage, cfg=None):
-    """Employee and employer ESI for one employee-month.
-
-    `contribution_wage` includes overtime; `eligibility_wage` excludes it, because
-    ESIC uses the two differently.
-    """
+    """Check the contracted wage and calculate both contributions on the earned base."""
     cfg = cfg or STATUTORY_RULES
     if not esi_covered(eligibility_wage, cfg):
         return {"wage": Decimal("0.00"), "employee": Decimal("0"), "employer": Decimal("0"), "covered": False}
@@ -190,17 +188,17 @@ ZERO_PF = {"wage": Decimal("0.00"), "employee": Decimal("0"), "employer": Decima
 ZERO_ESI = {"wage": Decimal("0.00"), "employee": Decimal("0"), "employer": Decimal("0"), "covered": False}
 
 
-def statutory_for_employee(employee, earned_basic, esi_contribution_wage, esi_eligibility_wage, cfg=None):
+def statutory_for_employee(employee, earned_basic, contracted_salary, earned_gross_with_ot, cfg):
     """PF and ESI for one employee-month, honouring the master's per-employee flags.
 
     Both flags live on the employee master and apply to monthly wage employees only,
     so a daily wage record returns zeros throughout.
     """
     pf = pf_contributions(earned_basic, cfg) if (employee and employee.pf_enabled) else dict(ZERO_PF)
-    esi = (
-        esi_contributions(esi_contribution_wage, esi_eligibility_wage, cfg)
-        if (employee and employee.esic_enabled) else dict(ZERO_ESI)
-    )
+    esi = dict(ZERO_ESI)
+    if employee and employee.esic_enabled:
+        esi_wage = earned_basic if cfg["ESI_USES_BASIC"] else earned_gross_with_ot
+        esi = esi_contributions(esi_wage, esi_coverage_wage(employee, contracted_salary, cfg), cfg)
     return pf, esi
 
 
