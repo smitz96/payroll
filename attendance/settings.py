@@ -126,7 +126,7 @@ LEAVE_RULES = [
      "Cap regular accrual at the full rate and truncate to two decimals. Compensatory leave is added separately."),
     ("Taken in", "Half-day steps",
      "A balance is floored to the nearest half day before it can cover anything: 1.38 days "
-     "covers 1 day and keeps 0.38, and 1.92 covers 1.5."),
+     "can cover 1 day, and 1.92 can cover 1.5."),
     ("Covers", "Absence, and short days",
      "An absent day, the unworked half of a half day, and a day worked under the half-day "
      "minimum. Oldest day first. A day set to Unpaid Leave by hand is never covered."),
@@ -139,9 +139,9 @@ LEAVE_RULES = [
     ("Carried forward", "In full",
      "Whatever is left is the next month's opening balance, once the month is finalized. "
      "A month cannot be started until the month before it is."),
-    ("Encashed", "By employee, or the whole month",
-     "Encashment is paid at the same daily rate and is capped at the balance left after the "
-     "month's leave has been taken."),
+    ("Encashed", "Fractional balance automatically",
+     "From November 2026, payroll pays out the remaining fraction below half a day at the daily "
+     "rate. Manual employee amounts and global encashment take precedence."),
     ("Daily wage", "No leave",
      "Daily wage employees are paid for the days they work and earn the monthly attendance "
      "bonus below in place of leave."),

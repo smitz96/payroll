@@ -153,12 +153,20 @@
     {% if not is_daily_wage %}
     {% set employee_leave_encashment_checked = (global_leave_encashment and salary and not salary.leave_encashment_disabled) or (salary and salary.leave_encashment_enabled) %}
     <div class="adjust-field">
+      {% if automatic_encashment_days %}
+      <label class="form-check">
+        <input class="form-check-input" type="checkbox" checked disabled>
+        <span>Encash leave automatically</span>
+      </label>
+      <small>{{ automatic_encashment_days }} day(s), worth {{ automatic_encashment_amount|money }}.
+        {{ automatic_leave_carry_forward }} day(s) carry forward.</small>
+      {% endif %}
       <label class="form-check">
         <input class="form-check-input" type="checkbox" name="leave_encashment_enabled" id="leaveEncashmentEnabled" {% if employee_leave_encashment_checked %}checked{% endif %} {% if not salary or not can_edit_payroll %}disabled{% endif %}>
-        <span>{{ "Include in global leave encashment" if global_leave_encashment else "Encash leave" }}</span>
+        <span>{{ "Include in global leave encashment" if global_leave_encashment else ("Override automatic encashment" if automatic_encashment_days else "Encash leave") }}</span>
       </label>
       <input class="form-control" name="leave_encashment_days" id="leaveEncashmentDays" value="{{ 'All available' if global_leave_encashment and employee_leave_encashment_checked else (salary.leave_encashment_days if salary else 0) }}" inputmode="decimal" placeholder="Days to encash" {% if not salary or not can_edit_payroll or global_leave_encashment or not salary.leave_encashment_enabled %}disabled{% endif %}>
-      <small>{% if global_leave_encashment %}Global encashment is on; untick to exclude this employee. {% endif %}{% if result %}{{ (result.closing_leave or 0) + (result.leave_encashment_days or 0) }} day(s) available, worth {{ result.leave_encashment_amount|money }}.{% else %}Enter the number of days to pay out.{% endif %}</small>
+      <small>{% if global_leave_encashment %}Global encashment is on; untick to exclude this employee. {% endif %}{% if result %}{{ (result.closing_leave or 0) + (result.leave_encashment_days or 0) }} day(s) available before encashment.{% else %}Enter the number of days to pay out.{% endif %}</small>
     </div>
     {% endif %}
     <div class="adjust-field">

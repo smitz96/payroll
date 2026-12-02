@@ -7,7 +7,7 @@ import pytest
 
 from attendance import db
 from attendance.calculator import calculate_payroll_month
-from attendance.models import (AttendanceOverride, AttendanceRecord, Employee, Holiday, PayrollMonth, PayrollResult,
+from attendance.models import (AttendanceOverride, AttendanceRecord, Employee, Holiday, LeaveLedger, PayrollMonth, PayrollResult,
                                SalaryRecord, WeekOffRule)
 from attendance.payroll_rules import calculate_monthly_overtime
 from attendance.shifts import ShiftTimes
@@ -265,3 +265,57 @@ def test_november_leave_cap_can_cover_the_last_half_day(app):
         assert result.closing_leave == 0
         assert result.lop_deduction == 0
         assert days["2026-11-14"]["attendance_status"] == "Paid Leave"
+
+
+@pytest.mark.parametrize(
+    "opening, encashed, closing",
+    [("1.96", "0.46", "1.50"), ("0.46", "0.46", "0.00"), ("1.50", "0.00", "1.50")],
+)
+def test_november_encashes_only_the_fraction_after_leave_is_used(client, app, opening, encashed, closing):
+    month = "2026-11"
+    with app.app_context():
+        seed(month=month, salary="30000", opening=Decimal(opening), minutes={11: None, 12: None})
+        calculate(month)
+
+    if encashed != "0.00":
+        client.post("/login", data={"username": "admin", "password": "12345"})
+        employee_url = f"/payroll/{month}/employee/5"
+        page = client.get(employee_url).data
+        assert b'<input class="form-check-input" type="checkbox" checked disabled>' in page
+        assert b"Encash leave automatically" in page
+        assert b"0.46 day(s), worth 460.00." in page
+        response = client.post(employee_url, data={"action": "recalculate"}, follow_redirects=True)
+        assert b"Employee changes saved and payroll recalculated" in response.data
+
+    with app.app_context():
+        result = PayrollResult.query.filter_by(payroll_month=month, employee_id="5").one()
+        salary = SalaryRecord.query.filter_by(payroll_month=month, employee_id="5").one()
+        assert salary.leave_encashment_enabled is False
+        assert result.leave_used == Decimal("2.00")
+        assert result.leave_encashment_days == Decimal(encashed)
+        assert result.leave_encashment_amount == Decimal(encashed) * 1000
+        assert result.closing_leave == Decimal(closing)
+        assert result.final_salary == Decimal("29800") + result.leave_encashment_amount
+        ledger = LeaveLedger.query.filter_by(payroll_month=month, employee_id="5", transaction_type="ENCASHED").all()
+        assert [entry.amount for entry in ledger] == ([Decimal(encashed)] if result.leave_encashment_days else [])
+
+
+@pytest.mark.parametrize(
+    "manual_days, global_enabled, excluded, expected",
+    [("0.20", False, False, "0.20"), (None, True, False, "1.96"), (None, True, True, "0.00")],
+)
+def test_november_fractional_encashment_respects_explicit_settings(app, manual_days, global_enabled, excluded, expected):
+    month = "2026-11"
+    with app.app_context():
+        seed(month=month, salary="30000", opening=Decimal("1.96"), minutes={11: None, 12: None})
+        payroll = db.session.get(PayrollMonth, month)
+        payroll.encash_all_leaves = global_enabled
+        salary = SalaryRecord.query.filter_by(payroll_month=month, employee_id="5").one()
+        salary.leave_encashment_enabled = manual_days is not None
+        salary.leave_encashment_days = Decimal(manual_days or 0)
+        salary.leave_encashment_disabled = excluded
+        db.session.commit()
+
+        result, _days = calculate(month)
+        assert result.leave_encashment_days == Decimal(expected)
+        assert result.closing_leave == Decimal("1.96") - Decimal(expected)

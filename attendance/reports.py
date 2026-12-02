@@ -1043,18 +1043,13 @@ def employee_compact_summary_rows(salary, result):
 
 
 def monthly_attendance_summary_rows(salary, result):
-    """The monthly slip with every pay figure removed.
-
-    Payable salary, the amount in words and the base salary come off; the attendance
-    and leave picture stays. This is an attendance document, not a payslip.
-    """
+    """Attendance and leave figures above the Monthly calendar."""
     if not result:
         return [["Status", "Not Calculated", "Wage Type", salary.salary_type if salary else "N/A"]]
     rows = [
         ["Status", status_badge(result.calculation_status), "Opening Leave Balance", result.opening_leave],
         ["Days in Month", payroll_month_days(result.payroll_month), "Leave Earned This Month", result.leave_earned],
-        ["Paid Working Days", result.paid_working_days,
-         "Leave Encashed", f"{getattr(result, 'leave_encashment_days', 0)}d / {pdf_money(getattr(result, 'leave_encashment_amount', 0))}"],
+        ["Paid Working Days", result.paid_working_days, "Leave Encashed", leave_days(result.leave_encashment_days)],
         ["Week Offs", result.week_offs, "LOP Days", result.lop_days],
         ["Leave Used This Month", result.leave_used, "Leave Carried Forward to Next Month", result.closing_leave],
         ["Total Paid Days", total_paid_days(result), "Less Hours", minutes_to_duration(result.less_hours_minutes or 0)],
@@ -1805,7 +1800,7 @@ def slip_other_deductions(result):
 def attendance_salary_summary(salary, result, available_width, finalized):
     paid_salary = Decimal(salary.salary or 0) - Decimal(result.lop_deduction or 0)
     title = "Salary Summary (INR)" if finalized else "Draft Salary Summary (INR)"
-    rows = [[title, "", "", ""], ["Paid Salary (After Loss of Pay)", pdf_money(paid_salary), "", ""]]
+    rows = [[title, "", "", ""], ["Paid Salary", pdf_money(paid_salary), "", ""]]
     # Pair the three adjustments with the three other deductions. Net pay is the
     # stored payroll result, which also accounts for statutory deductions and rounding.
     for (earn_label, earning), (deduct_label, deduction) in zip(

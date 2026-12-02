@@ -2782,6 +2782,8 @@ def test_monthly_summary_uses_requested_column_order(client, app, report):
         result.esi_employee = Decimal("103.00")
         result.professional_tax = Decimal("200.00")
         result.tds = Decimal("350.00")
+        result.leave_encashment_days = Decimal("0.32")
+        result.leave_encashment_amount = Decimal("727.47")
         result.final_salary = Decimal("12345.00")
         result.opening_leave = Decimal("1.25")
         result.closing_leave = Decimal("3.75")
@@ -2809,8 +2811,11 @@ def test_monthly_summary_uses_requested_column_order(client, app, report):
     assert "Less Hours Deduction" not in text
     calendar, salary_summary = text.split("Draft Salary Summary (INR)", 1)
     assert "2h 45m short" in calendar and "672.22" not in calendar
-    assert re.search(r"Paid Salary \(After Loss of Pay\)\s+29,877\.00", salary_summary)
+    assert re.search(r"Leave Encashed\s+0\.32\s+Week Offs", calendar)
+    assert "727.47" not in calendar
+    assert re.search(r"Paid Salary\s+29,877\.00", salary_summary)
     assert re.search(r"Short Hours\s+672\.22", salary_summary)
+    assert re.search(r"Leave Encashment\s+727\.47", salary_summary)
     assert re.search(r"Adjustment \(\+/-\)\s+-25\.00", salary_summary)
     assert re.search(r"PF Deduction\s+1,620\.00\s+ESIC Deduction\s+103\.00", salary_summary)
     assert re.search(r"Professional Tax\s+200\.00\s+TDS\s+350\.00", salary_summary)

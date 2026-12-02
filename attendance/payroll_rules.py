@@ -16,6 +16,7 @@ from attendance.weekoffs import is_week_off_for_date
 
 
 LEAVE_ACCRUAL_CHANGE_MONTH = "2026-11"
+FRACTIONAL_LEAVE_ENCASHMENT_START_MONTH = "2026-11"
 
 
 class UnsupportedPayrollResult:
@@ -279,8 +280,14 @@ class MonthlyPayrollRule(PayrollRule):
         global_leave_encashment = bool(payroll_month and payroll_month.encash_all_leaves)
         if global_leave_encashment and not getattr(salary_record, "leave_encashment_disabled", False):
             leave_encashment_days = closing_leave_before_encashment
+        elif getattr(salary_record, "leave_encashment_enabled", False):
+            leave_encashment_days = Decimal(getattr(salary_record, "leave_encashment_days", 0) or 0)
+        elif not global_leave_encashment:
+            leave_encashment_days = fractional_leave_encashment_days(
+                closing_leave_before_encashment, salary_record.payroll_month
+            )
         else:
-            leave_encashment_days = Decimal(getattr(salary_record, "leave_encashment_days", Decimal("0")) or 0) if getattr(salary_record, "leave_encashment_enabled", False) else Decimal("0")
+            leave_encashment_days = Decimal("0")
         if leave_encashment_days < 0:
             raise ValueError(f"Employee ID {salary_record.employee_id}: Leave encashment days cannot be negative.")
         if leave_encashment_days > closing_leave_before_encashment:
@@ -854,14 +861,19 @@ def redeemable_leave(available):
     """The part of a balance that can actually be taken as leave.
 
     Leave is redeemed in half-day steps, so a balance is floored to the nearest 0.5
-    before it can offset an absence. A balance of 1.38 redeems 1 day and keeps 0.38;
-    1.92 redeems 1.5 and keeps 0.42. The remainder stays in the closing balance and
-    is available for encashment rather than being taken as time off.
+    before it can offset an absence. A balance of 1.38 can cover 1 day, and
+    a balance of 1.92 can cover 1.5 days.
     """
     available = Decimal(available or 0)
     if available <= 0:
         return Decimal("0")
     return (available * 2).to_integral_value(rounding=ROUND_DOWN) / 2
+
+
+def fractional_leave_encashment_days(balance, payroll_month):
+    if payroll_month < FRACTIONAL_LEAVE_ENCASHMENT_START_MONTH:
+        return Decimal("0")
+    return balance - redeemable_leave(balance)
 
 
 def apply_leave_balance(classified_rows, available):

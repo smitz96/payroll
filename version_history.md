@@ -1,8 +1,14 @@
 # Version History
 
-## V1.21
+## V1.22
 
 Current version.
+
+- From November 2026, Monthly payroll automatically pays out the remaining leave fraction below half a day at the daily rate. Complete half-day increments carry forward. Manual employee amounts and global encashment take precedence.
+- The Monthly attendance PDF shows days only in the Leave Encashed row and shows the payout amount under Leave Encashment in the salary summary.
+- The Monthly salary summary uses the label Paid Salary.
+
+## V1.21
 
 - From November 2026, regular Monthly leave accrues at 2 × paid days ÷ (calendar days minus 2), capped at 2 days and truncated to two decimals. Compensatory leave is added separately.
 - Monthly attendance PDFs show opening leave and the balance carried forward in the revised layout. A salary summary below the calendar includes paid salary, adjustments, statutory deductions, and net pay. Draft figures are labelled, and the report notes that the official salary slip is provided separately.
