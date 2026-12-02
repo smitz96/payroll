@@ -16,7 +16,7 @@ from attendance.weekoffs import is_week_off_for_date
 
 
 LEAVE_ACCRUAL_CHANGE_MONTH = "2026-11"
-FRACTIONAL_LEAVE_ENCASHMENT_START_MONTH = "2026-11"
+FRACTIONAL_LEAVE_CREDIT_START_MONTH = "2026-11"
 
 
 class UnsupportedPayrollResult:
@@ -278,16 +278,16 @@ class MonthlyPayrollRule(PayrollRule):
         advance = advance_deduction_for_employee(salary_record.employee_id, salary_record.payroll_month)
         payroll_month = PayrollMonth.query.filter_by(month=salary_record.payroll_month).first()
         global_leave_encashment = bool(payroll_month and payroll_month.encash_all_leaves)
+        leave_encashment_days = Decimal("0")
+        fractional_leave_days = Decimal("0")
         if global_leave_encashment and not getattr(salary_record, "leave_encashment_disabled", False):
             leave_encashment_days = closing_leave_before_encashment
         elif getattr(salary_record, "leave_encashment_enabled", False):
             leave_encashment_days = Decimal(getattr(salary_record, "leave_encashment_days", 0) or 0)
         elif not global_leave_encashment:
-            leave_encashment_days = fractional_leave_encashment_days(
+            fractional_leave_days = fractional_leave_credit_days(
                 closing_leave_before_encashment, salary_record.payroll_month
             )
-        else:
-            leave_encashment_days = Decimal("0")
         if leave_encashment_days < 0:
             raise ValueError(f"Employee ID {salary_record.employee_id}: Leave encashment days cannot be negative.")
         if leave_encashment_days > closing_leave_before_encashment:
@@ -295,7 +295,8 @@ class MonthlyPayrollRule(PayrollRule):
                 raise ValueError(f"Employee ID {salary_record.employee_id}: No leaves available for encashment.")
             raise ValueError(f"Employee ID {salary_record.employee_id}: Only {closing_leave_before_encashment} leave(s) available for encashment.")
         leave_encashment = daily_rate * leave_encashment_days
-        closing_leave = (closing_leave_before_encashment - leave_encashment_days).quantize(LEAVE_DAY_PRECISION)
+        fractional_leave_amount = daily_rate * fractional_leave_days
+        closing_leave = (closing_leave_before_encashment - leave_encashment_days - fractional_leave_days).quantize(LEAVE_DAY_PRECISION)
         manual_deduction = abs(manual) if manual < 0 else Decimal("0")
         # Loss of pay reduces earned Basic. Short hours is a separate deduction.
         earned_wage_before_short_hours = salary - lop_deduction
@@ -320,7 +321,7 @@ class MonthlyPayrollRule(PayrollRule):
             lop_deduction + less_deduction + loan + advance + manual_deduction
             + pf["employee"] + esi["employee"] + prof_tax + tds
         )
-        total_addition = ot_amount + leave_encashment + (manual if manual > 0 else Decimal("0"))
+        total_addition = ot_amount + leave_encashment + fractional_leave_amount + (manual if manual > 0 else Decimal("0"))
         final_salary, round_off = round_net_pay(salary - total_deduction + total_addition)
         status = "Needs Review" if needs_review else "Calculated"
         return PayrollResult(
@@ -338,7 +339,7 @@ class MonthlyPayrollRule(PayrollRule):
             lop_days=lop_days,
             opening_leave=opening_leave,
             leave_earned=leave_earned,
-            leave_used=leave_used,
+            leave_used=leave_used + fractional_leave_days,
             closing_leave=closing_leave,
             actual_working_minutes=actual_total,
             less_hours_minutes=less_minutes,
@@ -363,6 +364,8 @@ class MonthlyPayrollRule(PayrollRule):
             manual_adjustment=manual,
             leave_encashment_days=leave_encashment_days,
             leave_encashment_amount=money(leave_encashment),
+            fractional_leave_days=fractional_leave_days,
+            fractional_leave_amount=money(fractional_leave_amount),
             loan_deduction=money(loan),
             loan_pending_amount=money(loan_pending),
             advance_deduction=money(advance),
@@ -870,8 +873,8 @@ def redeemable_leave(available):
     return (available * 2).to_integral_value(rounding=ROUND_DOWN) / 2
 
 
-def fractional_leave_encashment_days(balance, payroll_month):
-    if payroll_month < FRACTIONAL_LEAVE_ENCASHMENT_START_MONTH:
+def fractional_leave_credit_days(balance, payroll_month):
+    if payroll_month < FRACTIONAL_LEAVE_CREDIT_START_MONTH:
         return Decimal("0")
     return balance - redeemable_leave(balance)
 

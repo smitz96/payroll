@@ -1,8 +1,13 @@
 # Version History
 
-## V1.22
+## V1.23
 
 Current version.
+
+- From November 2026, automatic fractional leave counts as leave used, and its daily-rate value is included in paid salary. Manual and global leave encashment remain separate.
+- The Monthly Attendance Summary ends with the attendance calendar. The separate salary slip shows the paid salary and deductions.
+
+## V1.22
 
 - From November 2026, Monthly payroll automatically pays out the remaining leave fraction below half a day at the daily rate. Complete half-day increments carry forward. Manual employee amounts and global encashment take precedence.
 - The Monthly attendance PDF shows days only in the Leave Encashed row and shows the payout amount under Leave Encashment in the salary summary.

@@ -33,7 +33,6 @@ from attendance.statutory import (
     statutory_rules_for,
 )
 from attendance.utils import format_percent, is_valid_payroll_month, leave_days, minutes_to_duration, minutes_to_working_day_shortage, money
-from attendance.wage_groups import MONTHLY, is_group_finalized
 from attendance.weekoffs import is_week_off_for_date
 
 ONES = [
@@ -1717,7 +1716,7 @@ def attendance_bonus_accent_rows(summary_rows, result):
     ]
 
 
-def attendance_summary_block(month, salary, result, styles, variant, available_width, monthly_finalized=False):
+def attendance_summary_block(month, salary, result, styles, variant, available_width):
     """One employee's attendance sheet: header, figures, then the month calendar."""
     header = _salary_slip_header(month, salary, result, styles, compact=True, variant=variant)
     rows = (daily_attendance_summary_rows if variant is DAILY_SUMMARY else monthly_attendance_summary_rows)(salary, result)
@@ -1734,13 +1733,7 @@ def attendance_summary_block(month, salary, result, styles, variant, available_w
         accent_rows=attendance_bonus_accent_rows(rows, result),
     )
     calendar = attendance_calendar_table(month, result, styles, available_width, compact=True, variant=variant)
-    sections = [header, Spacer(1, 6), summary, Spacer(1, 6), calendar]
-    if variant is MONTHLY_SUMMARY and result and result.final_salary is not None:
-        salary_summary = attendance_salary_summary(salary, result, available_width, monthly_finalized)
-        note_style = ParagraphStyle("AttendanceSalaryNote", fontSize=8, leading=10, textColor=MUTED)
-        note = Paragraph("For reference only. The official salary slip will be provided separately.", note_style)
-        sections.extend([Spacer(1, 8), KeepTogether([salary_summary, Spacer(1, 4), note])])
-    return KeepTogether(sections)
+    return KeepTogether([header, Spacer(1, 6), summary, Spacer(1, 6), calendar])
 
 
 # The salary slip's earning components. Only these three appear; anything else that
@@ -1752,16 +1745,19 @@ SLIP_EARNING_COMPONENTS = (
 )
 
 
-def slip_paid_ratio(salary_record, result):
-    """How much of the contracted salary was actually earned this month.
+def paid_monthly_salary(salary_record, result):
+    contracted = Decimal(salary_record.salary or 0) if salary_record else Decimal("0")
+    if not result:
+        return contracted
+    return contracted - Decimal(result.lop_deduction or 0) + Decimal(result.fractional_leave_amount or 0)
 
-    Driven by loss of pay alone. Short hours, loans and statutory dues are separate
-    deduction lines, so folding them in here would count them twice.
-    """
+
+def slip_paid_ratio(salary_record, result):
+    """Scale contracted salary components to the paid salary for the month."""
     contracted = Decimal(salary_record.salary or 0) if salary_record else Decimal("0")
     if not contracted or not result:
         return Decimal("1")
-    return (contracted - Decimal(result.lop_deduction or 0)) / contracted
+    return paid_monthly_salary(salary_record, result) / contracted
 
 
 def slip_earning_rows(employee, salary_record, result):
@@ -1795,40 +1791,6 @@ def slip_other_deductions(result):
         ("Loan", Decimal(getattr(result, "loan_deduction", 0) or 0)),
         ("Advance Salary", Decimal(getattr(result, "advance_deduction", 0) or 0)),
     ]
-
-
-def attendance_salary_summary(salary, result, available_width, finalized):
-    paid_salary = Decimal(salary.salary or 0) - Decimal(result.lop_deduction or 0)
-    title = "Salary Summary (INR)" if finalized else "Draft Salary Summary (INR)"
-    rows = [[title, "", "", ""], ["Paid Salary", pdf_money(paid_salary), "", ""]]
-    # Pair the three adjustments with the three other deductions. Net pay is the
-    # stored payroll result, which also accounts for statutory deductions and rounding.
-    for (earn_label, earning), (deduct_label, deduction) in zip(
-        slip_other_earnings(result), slip_other_deductions(result)
-    ):
-        rows.append([earn_label, pdf_money(earning), deduct_label, pdf_money(deduction)])
-    rows.append([
-        "PF Deduction", pdf_money(result.pf_employee or 0),
-        "ESIC Deduction", pdf_money(result.esi_employee or 0),
-    ])
-    rows.append([
-        "Professional Tax", pdf_money(result.professional_tax or 0),
-        "TDS", pdf_money(result.tds or 0),
-    ])
-    rows.append(["Net Pay", "", "", pdf_money(result.final_salary)])
-    table = _table(
-        rows, col_widths=[available_width * share for share in (0.31, 0.19, 0.31, 0.19)],
-        font_size=8.5, accent_rows=[(-1, TINT_WASH, INK)],
-    )
-    table.setStyle(TableStyle([
-        ("SPAN", (0, 0), (-1, 0)),
-        ("SPAN", (0, -1), (2, -1)),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ("ALIGN", (1, 1), (1, -1), "RIGHT"),
-        ("ALIGN", (3, 1), (3, -1), "RIGHT"),
-    ]))
-    return table
 
 
 def yearly_ctc(salary_record, employee, result=None):
@@ -2170,14 +2132,11 @@ def build_attendance_summary_pdf(month, wage_group, employee_id=None):
     styles = getSampleStyleSheet()
     available_width = A4[0] - doc.leftMargin - doc.rightMargin
     results = {r.employee_id: r for r in PayrollResult.query.filter_by(payroll_month=month).all()}
-    monthly_finalized = variant is MONTHLY_SUMMARY and is_group_finalized(db.session.get(PayrollMonth, month), MONTHLY)
     story = []
     for index, salary in enumerate(salaries):
         if index:
             story.append(PageBreak())
-        story.append(attendance_summary_block(
-            month, salary, results.get(salary.employee_id), styles, variant, available_width, monthly_finalized,
-        ))
+        story.append(attendance_summary_block(month, salary, results.get(salary.employee_id), styles, variant, available_width))
     if not story:
         story.append(Paragraph(
             f"No {wage_group.lower()} wage employees found for {display_month(month)}.",
@@ -2541,8 +2500,8 @@ def salary_register_rows(month):
         if not salary or salary.normalized_salary_type != "MONTHLY":
             continue
         employee = employees.get(result.employee_id)
-        # Paid components reflect loss of pay only. Short hours has its own column,
-        # so folding it in here would report the reduction twice.
+        # Paid components reflect loss of pay and fractional leave credit. Short
+        # hours has its own column.
         ratio = slip_paid_ratio(salary, result)
         basic = Decimal(employee.basic_salary or 0) if employee else Decimal("0")
         hra = Decimal(employee.hra or 0) if employee else Decimal("0")

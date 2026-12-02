@@ -19,7 +19,7 @@ from attendance.loans import active_loans_for_employee, employee_has_loan, loan_
 from attendance.master import employee_active_for_payroll_month, employees_left_out_of_month, sync_salary_records_from_master
 from attendance.models import AuditLog, AttendanceOverride, AttendanceRecord, Employee, LeaveLedger, LoanInstallmentSkip, PayrollMonth, PayrollResult, SalaryRecord, User
 from attendance.parser import ensure_month, import_attendance_csv, import_employee_attendance
-from attendance.payroll_rules import OVERTIME_STATUSES, calculate_day_overtime, calculate_less_hours, classify_daily_attendance, classify_monthly_attendance, daily_bonus_explanation, fractional_leave_encashment_days, redeemable_leave, salary_days_for_month
+from attendance.payroll_rules import OVERTIME_STATUSES, calculate_day_overtime, calculate_less_hours, classify_daily_attendance, classify_monthly_attendance, daily_bonus_explanation, redeemable_leave, salary_days_for_month
 from attendance.sharing import whatsapp_share
 from attendance.reports import attendance_detail_csv, payroll_month_days, payroll_summary_csv, punch_sessions, total_paid_days
 from attendance.settings import DAILY_BONUS_RULES, MONTHLY_RULES as CFG
@@ -126,6 +126,12 @@ def parse_leave_encashment_days(value):
     # Two decimals, matching the tracked balance. Flooring to one decimal here threw
     # away part of a remainder such as 0.38 that is only available for encashment.
     return days.quantize(LEAVE_DAY_PRECISION, rounding=ROUND_DOWN)
+
+
+def leave_available_before_payout(result):
+    return sum((Decimal(value or 0) for value in (
+        result.closing_leave, result.leave_encashment_days, result.fractional_leave_days,
+    )), Decimal("0"))
 
 
 def verify_admin_password():
@@ -325,7 +331,7 @@ def save_employee_detail_changes(month, employee_id):
         leave_encashment_days = parse_leave_encashment_days(request.form.get("leave_encashment_days", "0")) if monthly_wage else Decimal("0")
         result = PayrollResult.query.filter_by(payroll_month=month, employee_id=employee_id).first()
         if salary.leave_encashment_enabled and result and not global_leave_encashment:
-            available_leave = Decimal(result.closing_leave or 0) + Decimal(getattr(result, "leave_encashment_days", 0) or 0)
+            available_leave = leave_available_before_payout(result)
             if leave_encashment_days > available_leave:
                 if available_leave <= 0:
                     raise ValueError("No leaves available for encashment.")
@@ -948,23 +954,6 @@ def employee(month, employee_id):
     payroll_month = db.session.get(PayrollMonth, month)
     global_leave_encashment = bool(payroll_month and payroll_month.encash_all_leaves)
     finalized = is_payroll_finalized(month, employee_id)
-    automatic_encashment_days = Decimal("0")
-    automatic_encashment_amount = Decimal("0")
-    automatic_leave_carry_forward = Decimal("0")
-    if (
-        result and salary and salary.normalized_salary_type == "MONTHLY"
-        and not global_leave_encashment and not salary.leave_encashment_enabled
-    ):
-        encashed = Decimal(result.leave_encashment_days or 0)
-        available = Decimal(result.closing_leave or 0) + encashed
-        remainder = fractional_leave_encashment_days(available, month)
-        if remainder == encashed or not finalized:
-            automatic_encashment_days = remainder
-            automatic_leave_carry_forward = available - remainder
-            automatic_encashment_amount = (
-                result.leave_encashment_amount if remainder == encashed
-                else money((Decimal(salary.salary or 0) / Decimal(salary_days_for_month(month))) * remainder)
-            )
     attendance_rows = employee_attendance_rows(records, result, salary, overrides)
     return render_template(
         "employee_detail.html",
@@ -989,9 +978,7 @@ def employee(month, employee_id):
         payroll_advances=payroll_advances,
         advance_deduction=advance_deduction,
         global_leave_encashment=global_leave_encashment,
-        automatic_encashment_days=automatic_encashment_days,
-        automatic_encashment_amount=automatic_encashment_amount,
-        automatic_leave_carry_forward=automatic_leave_carry_forward,
+        leave_available=leave_available_before_payout(result) if result else 0,
         bonus_absence_duration=minutes_to_working_day_shortage(int(getattr(result, "absence_minutes", 0) or 0), suffix=False) if result else "",
         bonus_explanation=daily_bonus_explanation(
             int(getattr(result, "absence_minutes", 0) or 0),

@@ -1,6 +1,6 @@
 # SMARTfill Attendance & Payroll Management
 
-Current version: V1.22
+Current version: V1.23
 
 SMARTfill is a local Flask and SQLite web application for importing monthly attendance, maintaining employee wages, calculating Monthly and Daily payroll, preserving leave balances, and opening auditable payroll PDF reports.
 
@@ -119,7 +119,7 @@ Every value above lives in `attendance/settings.py` and is shown, with its effec
 - Working a week off or a holiday earns compensatory leave by hours: half a day for a half day's hours, a full day for a full day's.
 - Beyond the balance: loss of pay at one day of salary.
 - Carried forward in full once the month is finalized. A payroll month cannot be started until every earlier month is finalized, so a month never opens on a balance that can still move.
-- From November 2026, payroll automatically encashes the part of the closing balance below the next half-day increment. For example, it pays out 0.46 days from a balance of 1.96 and carries forward 1.50 days. Encashment is paid at the daily rate. A manual amount or global encashment setting can override the automatic amount.
+- From November 2026, payroll counts the remaining fraction below half a day as leave used and credits its daily-rate value to paid salary. A 1.96-day balance uses 0.46 days this way and carries forward 1.50 days. Explicit employee and global encashment settings take precedence.
 - Daily wage employees have no leave and earn the monthly attendance bonus instead.
 
 ## Daily Rules

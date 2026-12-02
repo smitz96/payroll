@@ -6,15 +6,6 @@ from attendance.models import Loan, LoanInstallmentSkip, PayrollMonth
 from attendance.wage_groups import ensure_deduction_month_open
 
 
-def ensure_deduction_month_columns():
-    with db.engine.begin() as connection:
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
-        inspector = db.inspect(connection)
-        for table, column in (("loan", "deduction_start_month"), ("advance_salary", "deduction_month")):
-            if inspector.has_table(table) and column not in {item["name"] for item in inspector.get_columns(table)}:
-                connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR(7)")
-
-
 def parse_money(value, field_name):
     text = str(value or "").strip()
     if not text:

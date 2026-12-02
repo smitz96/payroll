@@ -4,6 +4,27 @@ from decimal import Decimal
 from attendance import db
 
 
+def ensure_payroll_columns():
+    """Add payroll columns to existing SQLite databases, including restored backups."""
+    additions = {
+        "loan": {"deduction_start_month": "VARCHAR(7)"},
+        "advance_salary": {"deduction_month": "VARCHAR(7)"},
+        "payroll_result": {
+            "fractional_leave_days": "NUMERIC(8, 2) DEFAULT 0",
+            "fractional_leave_amount": "NUMERIC(12, 2) DEFAULT 0",
+        },
+    }
+    with db.engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        inspector = db.inspect(connection)
+        for table, definitions in additions.items():
+            if inspector.has_table(table):
+                columns = {column["name"] for column in inspector.get_columns(table)}
+                for column, definition in definitions.items():
+                    if column not in columns:
+                        connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
@@ -276,6 +297,8 @@ class PayrollResult(db.Model):
     manual_adjustment = db.Column(db.Numeric(12, 2), default=0)
     leave_encashment_days = db.Column(db.Numeric(8, 2), default=0)
     leave_encashment_amount = db.Column(db.Numeric(12, 2), default=0)
+    fractional_leave_days = db.Column(db.Numeric(8, 2), default=0)
+    fractional_leave_amount = db.Column(db.Numeric(12, 2), default=0)
     loan_deduction = db.Column(db.Numeric(12, 2), default=0)
     loan_pending_amount = db.Column(db.Numeric(12, 2), default=0)
     advance_deduction = db.Column(db.Numeric(12, 2), default=0)

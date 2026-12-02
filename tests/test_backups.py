@@ -8,7 +8,7 @@ import pytest
 
 from app import create_app
 from attendance import db
-from attendance.models import AdvanceSalary, AuditLog, Employee, Loan, User
+from attendance.models import AdvanceSalary, AuditLog, Employee, Loan, PayrollResult, User
 
 
 def file_database_app(path):
@@ -55,6 +55,8 @@ def test_restore_backup_requires_password_phrase_and_replaces_database(tmp_path,
             with sqlite3.connect(source_path) as connection:
                 connection.execute("ALTER TABLE loan DROP COLUMN deduction_start_month")
                 connection.execute("ALTER TABLE advance_salary DROP COLUMN deduction_month")
+                connection.execute("ALTER TABLE payroll_result DROP COLUMN fractional_leave_days")
+                connection.execute("ALTER TABLE payroll_result DROP COLUMN fractional_leave_amount")
         backup_path = tmp_path / "backup.zip"
         build_full_backup_archive(backup_path)
 
@@ -99,6 +101,7 @@ def test_restore_backup_requires_password_phrase_and_replaces_database(tmp_path,
         assert db.session.get(User, 1).username == "admin"
         assert Loan.query.count() == 0
         assert AdvanceSalary.query.count() == 0
+        assert PayrollResult.query.count() == 0
         audit = AuditLog.query.filter_by(action="Backup Restored").one()
         assert audit.actor == "admin"
 

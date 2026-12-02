@@ -2,14 +2,17 @@
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from io import BytesIO
 
 import pytest
+from pypdf import PdfReader
 
 from attendance import db
 from attendance.calculator import calculate_payroll_month
 from attendance.models import (AttendanceOverride, AttendanceRecord, Employee, Holiday, LeaveLedger, PayrollMonth, PayrollResult,
                                SalaryRecord, WeekOffRule)
 from attendance.payroll_rules import calculate_monthly_overtime
+from attendance.reports import paid_monthly_salary
 from attendance.shifts import ShiftTimes
 from attendance.wage_groups import finalize_group
 
@@ -268,43 +271,50 @@ def test_november_leave_cap_can_cover_the_last_half_day(app):
 
 
 @pytest.mark.parametrize(
-    "opening, encashed, closing",
+    "opening, credited, closing",
     [("1.96", "0.46", "1.50"), ("0.46", "0.46", "0.00"), ("1.50", "0.00", "1.50")],
 )
-def test_november_encashes_only_the_fraction_after_leave_is_used(client, app, opening, encashed, closing):
+def test_november_credits_only_the_fraction_after_leave_is_used(client, app, opening, credited, closing):
     month = "2026-11"
     with app.app_context():
         seed(month=month, salary="30000", opening=Decimal(opening), minutes={11: None, 12: None})
         calculate(month)
 
-    if encashed != "0.00":
+    if credited != "0.00":
         client.post("/login", data={"username": "admin", "password": "12345"})
         employee_url = f"/payroll/{month}/employee/5"
         page = client.get(employee_url).data
-        assert b'<input class="form-check-input" type="checkbox" checked disabled>' in page
-        assert b"Encash leave automatically" in page
-        assert b"0.46 day(s), worth 460.00." in page
+        assert b"0.46 day(s) credited to paid salary" in page
         response = client.post(employee_url, data={"action": "recalculate"}, follow_redirects=True)
         assert b"Employee changes saved and payroll recalculated" in response.data
+        report = client.get(f"/reports/{month}/employee/5/attendance-summary.pdf")
+        text = " ".join(" ".join(page.extract_text().split()) for page in PdfReader(BytesIO(report.data)).pages)
+        assert "Leave Used This Month 2.46" in text
+        assert "Leave Encashed 0.00" in text
 
     with app.app_context():
         result = PayrollResult.query.filter_by(payroll_month=month, employee_id="5").one()
         salary = SalaryRecord.query.filter_by(payroll_month=month, employee_id="5").one()
         assert salary.leave_encashment_enabled is False
-        assert result.leave_used == Decimal("2.00")
-        assert result.leave_encashment_days == Decimal(encashed)
-        assert result.leave_encashment_amount == Decimal(encashed) * 1000
+        assert result.paid_leaves == Decimal("2.00")
+        assert result.leave_used == Decimal("2.00") + Decimal(credited)
+        assert result.leave_encashment_days == 0
+        assert result.leave_encashment_amount == 0
+        assert result.fractional_leave_days == Decimal(credited)
+        assert result.fractional_leave_amount == Decimal(credited) * 1000
+        assert paid_monthly_salary(salary, result) == Decimal("30000") + result.fractional_leave_amount
         assert result.closing_leave == Decimal(closing)
-        assert result.final_salary == Decimal("29800") + result.leave_encashment_amount
-        ledger = LeaveLedger.query.filter_by(payroll_month=month, employee_id="5", transaction_type="ENCASHED").all()
-        assert [entry.amount for entry in ledger] == ([Decimal(encashed)] if result.leave_encashment_days else [])
+        assert result.final_salary == Decimal("29800") + result.fractional_leave_amount
+        ledger = LeaveLedger.query.filter_by(payroll_month=month, employee_id="5")
+        assert ledger.filter_by(transaction_type="ENCASHED").count() == 0
+        assert ledger.filter_by(transaction_type="USED").one().amount == result.leave_used
 
 
 @pytest.mark.parametrize(
     "manual_days, global_enabled, excluded, expected",
     [("0.20", False, False, "0.20"), (None, True, False, "1.96"), (None, True, True, "0.00")],
 )
-def test_november_fractional_encashment_respects_explicit_settings(app, manual_days, global_enabled, excluded, expected):
+def test_november_fractional_leave_credit_respects_explicit_settings(app, manual_days, global_enabled, excluded, expected):
     month = "2026-11"
     with app.app_context():
         seed(month=month, salary="30000", opening=Decimal("1.96"), minutes={11: None, 12: None})
@@ -318,4 +328,5 @@ def test_november_fractional_encashment_respects_explicit_settings(app, manual_d
 
         result, _days = calculate(month)
         assert result.leave_encashment_days == Decimal(expected)
+        assert result.fractional_leave_days == 0
         assert result.closing_leave == Decimal("1.96") - Decimal(expected)

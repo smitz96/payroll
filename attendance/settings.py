@@ -139,9 +139,9 @@ LEAVE_RULES = [
     ("Carried forward", "In full",
      "Whatever is left is the next month's opening balance, once the month is finalized. "
      "A month cannot be started until the month before it is."),
-    ("Encashed", "Fractional balance automatically",
-     "From November 2026, payroll pays out the remaining fraction below half a day at the daily "
-     "rate. Manual employee amounts and global encashment take precedence."),
+    ("Fractional balance", "Credited to paid salary",
+     "From November 2026, the fraction below half a day counts as leave used and is credited "
+     "to paid salary at the daily rate. Manual and global encashment take precedence."),
     ("Daily wage", "No leave",
      "Daily wage employees are paid for the days they work and earn the monthly attendance "
      "bonus below in place of leave."),

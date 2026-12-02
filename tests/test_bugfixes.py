@@ -2612,7 +2612,7 @@ def slip_text(client, app, employee_id="5", month="2026-07"):
     return pdf_text(client.get(f"/reports/{month}/employee/{employee_id}.pdf").data)
 
 
-def test_monthly_summary_shows_reference_pay_figures_but_keeps_the_logo(client, app):
+def test_monthly_summary_keeps_attendance_and_omits_salary_summary(client, app):
     with app.app_context():
         seed_two_wage_groups()
 
@@ -2624,9 +2624,10 @@ def test_monthly_summary_shows_reference_pay_figures_but_keeps_the_logo(client, 
     assert "Month Worker" in text
     # Daily wage employees belong to the other report.
     assert "Day Worker" not in text
-    assert "Draft Salary Summary (INR)" in text
-    assert "For reference only. The official salary slip will be provided separately." in text
-    for removed in ("Salary Slip", "Payable Salary", "In Words", "Base Salary", "Wage Type"):
+    for removed in (
+        "Salary Summary (INR)", "For reference only", "Salary Slip", "Payable Salary",
+        "Paid Salary", "Net Pay", "In Words", "Base Salary", "Wage Type",
+    ):
         assert removed not in text, removed
     # The attendance and leave picture stays.
     for kept in ("Paid Working Days", "Week Offs", "Leave Earned This Month", "LOP Days"):
@@ -2776,15 +2777,8 @@ def test_monthly_summary_uses_requested_column_order(client, app, report):
         result = PayrollResult.query.filter_by(payroll_month="2026-07", employee_id="5").one()
         result.less_hours_minutes = 60
         result.less_hours_deduction = Decimal("672.22")
-        result.lop_deduction = Decimal("123.00")
-        result.manual_adjustment = Decimal("-25.00")
-        result.pf_employee = Decimal("1620.00")
-        result.esi_employee = Decimal("103.00")
-        result.professional_tax = Decimal("200.00")
-        result.tds = Decimal("350.00")
         result.leave_encashment_days = Decimal("0.32")
         result.leave_encashment_amount = Decimal("727.47")
-        result.final_salary = Decimal("12345.00")
         result.opening_leave = Decimal("1.25")
         result.closing_leave = Decimal("3.75")
         details = list(result.detail_json or [])
@@ -2809,19 +2803,9 @@ def test_monthly_summary_uses_requested_column_order(client, app, report):
     assert "1h 00m" in text
     assert "2h 45m short" in text
     assert "Less Hours Deduction" not in text
-    calendar, salary_summary = text.split("Draft Salary Summary (INR)", 1)
-    assert "2h 45m short" in calendar and "672.22" not in calendar
-    assert re.search(r"Leave Encashed\s+0\.32\s+Week Offs", calendar)
-    assert "727.47" not in calendar
-    assert re.search(r"Paid Salary\s+29,877\.00", salary_summary)
-    assert re.search(r"Short Hours\s+672\.22", salary_summary)
-    assert re.search(r"Leave Encashment\s+727\.47", salary_summary)
-    assert re.search(r"Adjustment \(\+/-\)\s+-25\.00", salary_summary)
-    assert re.search(r"PF Deduction\s+1,620\.00\s+ESIC Deduction\s+103\.00", salary_summary)
-    assert re.search(r"Professional Tax\s+200\.00\s+TDS\s+350\.00", salary_summary)
-    assert re.search(r"Net Pay\s+12,345\.00", salary_summary)
-    for label in ("Overtime", "Leave Encashment", "Loan", "Advance Salary"):
-        assert label in salary_summary
+    assert re.search(r"Leave Encashed\s+0\.32\s+Week Offs", text)
+    for removed in ("672.22", "727.47", "Salary Summary (INR)", "For reference only"):
+        assert removed not in text
 
 
 def test_attendance_summary_status_badges_keep_status_readable(client, app):
