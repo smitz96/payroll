@@ -1,8 +1,13 @@
 # Version History
 
-## V1.20
+## V1.21
 
 Current version.
+
+- From November 2026, regular Monthly leave accrues at 2 × paid days ÷ (calendar days minus 2), capped at 2 days and truncated to two decimals. Compensatory leave is added separately.
+- Monthly attendance PDFs show opening leave and the balance carried forward in the revised layout. A salary summary below the calendar includes paid salary, adjustments, statutory deductions, and net pay. Draft figures are labelled, and the report notes that the official salary slip is provided separately.
+
+## V1.20
 
 - Choose the payroll month for salary advances and the first installment month for loans. Existing entries use their original schedules.
 - New advances and loans are blocked when a deduction would fall in a finalized payroll month for the employee's wage group.

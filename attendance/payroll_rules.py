@@ -15,6 +15,9 @@ from attendance.shifts import DEFAULT_SHIFT, format_threshold, shift_for_date
 from attendance.weekoffs import is_week_off_for_date
 
 
+LEAVE_ACCRUAL_CHANGE_MONTH = "2026-11"
+
+
 class UnsupportedPayrollResult:
     def __init__(self, salary_record):
         self.salary_record = salary_record
@@ -138,10 +141,15 @@ class MonthlyPayrollRule(PayrollRule):
             taken = sum((Decimal(str(row["leave_used"])) for _r, _o, row in rows), Decimal("0"))
             comp_off = sum((comp_off_for(row) for _r, _o, row in rows), Decimal("0"))
             attendance_credit = full + half + not_working
-            if attendance_credit >= Decimal(days_in_month - 2):
+            if (
+                salary_record.payroll_month < LEAVE_ACCRUAL_CHANGE_MONTH
+                and attendance_credit >= Decimal(days_in_month - 2)
+            ):
                 earned = Decimal(str(CFG["LEAVE_EARNED_PER_MONTH"]))
             else:
-                earned = calculate_monthly_leave_earned(full + half + not_working + taken, days_in_month)
+                earned = calculate_monthly_leave_earned(
+                    attendance_credit + taken, days_in_month, salary_record.payroll_month
+                )
             return earned + comp_off
 
         # The accrual is pro-rated by the days that end up paid, but how many days end
@@ -1164,11 +1172,16 @@ def salary_days_for_month(payroll_month):
     return CFG["SALARY_CALCULATION_DAYS"] or days_in_payroll_month(payroll_month)
 
 
-def calculate_monthly_leave_earned(eligible_leave_days, days_in_month):
-    if not days_in_month:
+def calculate_monthly_leave_earned(eligible_leave_days, days_in_month, payroll_month=None):
+    adjusted_month = payroll_month and payroll_month >= LEAVE_ACCRUAL_CHANGE_MONTH
+    divisor = days_in_month - 2 if adjusted_month else days_in_month
+    if divisor <= 0:
         return Decimal("0.0")
     earn_rate = Decimal(CFG["LEAVE_EARNED_PER_MONTH"])
-    return truncate_leave_days((Decimal(eligible_leave_days) / Decimal(days_in_month)) * earn_rate)
+    earned = (Decimal(eligible_leave_days) / Decimal(divisor)) * earn_rate
+    if adjusted_month:
+        earned = min(earned, earn_rate)
+    return truncate_leave_days(earned)
 
 
 PAYROLL_RULES = {"MONTHLY": MonthlyPayrollRule(), "DAILY": DailyPayrollRule()}

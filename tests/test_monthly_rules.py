@@ -89,6 +89,17 @@ def test_leave_earning_uses_month_days_and_truncates_two_decimals():
         assert calculate_monthly_leave_earned(Decimal(eligible_days), days_in_month) == earned
 
 
+def test_leave_earning_from_november_uses_adjusted_calendar_days_and_caps_at_full_rate():
+    november = "2026-11"
+    assert calculate_monthly_leave_earned(Decimal("0"), 30, november) == Decimal("0")
+    assert calculate_monthly_leave_earned(Decimal("27.5"), 30, november) == Decimal("1.96")
+    assert calculate_monthly_leave_earned(Decimal("28"), 30, november) == Decimal("2")
+    assert calculate_monthly_leave_earned(Decimal("30"), 30, november) == Decimal("2")
+    assert calculate_monthly_leave_earned(Decimal("15"), 31, "2026-12") == Decimal("1.03")
+    assert calculate_monthly_leave_earned(Decimal("26"), 28, "2027-02") == Decimal("2")
+    assert calculate_monthly_leave_earned(Decimal("28"), 30, "2026-10") == Decimal("1.86")
+
+
 def test_days_in_payroll_month_handles_calendar_month_length():
     assert days_in_payroll_month("2026-02") == 28
     assert days_in_payroll_month("2026-07") == 31

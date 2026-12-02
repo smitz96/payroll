@@ -247,3 +247,21 @@ def test_employee_calendar_shows_an_overtime_badge(client, app):
     page = client.get(f"/payroll/{MONTH}/employee/5").data.decode()
     assert 'class="status-badge status-overtime"' in page
     assert "OT: 2h 00m" in page
+
+
+def test_november_leave_cap_can_cover_the_last_half_day(app):
+    month = "2026-11"
+    with app.app_context():
+        seed(
+            month=month,
+            salary="45000",
+            opening=Decimal("2"),
+            holidays=(7, 9, 10),
+            minutes={day: None for day in (7, 9, 10, 11, 12, 13, 14)},
+        )
+        result, days = calculate(month)
+        assert result.leave_earned == Decimal("2")
+        assert result.leave_used == Decimal("4")
+        assert result.closing_leave == 0
+        assert result.lop_deduction == 0
+        assert days["2026-11-14"]["attendance_status"] == "Paid Leave"

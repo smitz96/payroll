@@ -7,6 +7,7 @@ from decimal import Decimal, ROUND_DOWN
 from io import BytesIO, StringIO
 from urllib.parse import unquote
 
+import pytest
 from pypdf import PdfReader
 from conftest import finalize_group
 
@@ -2563,10 +2564,9 @@ def test_sandwich_leave_with_no_balance_behind_it_is_shown_as_loss_of_pay(app):
     with app.app_context():
         by_date, result = seed_boundary_month("2026-11", 2026, 11, absent_days={7, 9})
 
-        # The balance stretches to 1.5 days, so 7 Nov is covered in full and 8 Nov
-        # only halfway; 9 Nov has nothing behind it at all.
+        # November accrual covers 7 and 8 November. The following absence is unpaid.
         assert by_date["2026-11-09"] == "Full Day LOP"
-        assert by_date["2026-11-08"] == "Half-Day Paid Leave / Half-Day LOP"
+        assert by_date["2026-11-08"] == "Sandwich Leave"
         # Leave used never exceeds what was available, and what is left carries over.
         available = Decimal(result.opening_leave) + Decimal(result.leave_earned)
         assert Decimal(result.leave_used) <= available
@@ -2612,7 +2612,7 @@ def slip_text(client, app, employee_id="5", month="2026-07"):
     return pdf_text(client.get(f"/reports/{month}/employee/{employee_id}.pdf").data)
 
 
-def test_monthly_summary_drops_pay_figures_but_keeps_the_logo(client, app):
+def test_monthly_summary_shows_reference_pay_figures_but_keeps_the_logo(client, app):
     with app.app_context():
         seed_two_wage_groups()
 
@@ -2624,7 +2624,8 @@ def test_monthly_summary_drops_pay_figures_but_keeps_the_logo(client, app):
     assert "Month Worker" in text
     # Daily wage employees belong to the other report.
     assert "Day Worker" not in text
-    # Every pay figure from the salary slip is gone.
+    assert "Draft Salary Summary (INR)" in text
+    assert "For reference only. The official salary slip will be provided separately." in text
     for removed in ("Salary Slip", "Payable Salary", "In Words", "Base Salary", "Wage Type"):
         assert removed not in text, removed
     # The attendance and leave picture stays.
@@ -2764,32 +2765,58 @@ def test_daily_summary_title_is_summary_and_bonus_is_just_a_percentage(client, a
     # The bonus reads as a bare percentage; the rate it applies to is not restated.
     assert "10%" in text
     assert "of earned wage" not in text
+    assert "Salary Summary" not in text
+    assert "Net Pay" not in text
 
 
-def test_monthly_summary_groups_days_then_leave_then_attendance_time(client, app):
+@pytest.mark.parametrize("report", ["attendance-summary-monthly.pdf", "employee/5/attendance-summary.pdf"])
+def test_monthly_summary_uses_requested_column_order(client, app, report):
     with app.app_context():
         seed_two_wage_groups()
         result = PayrollResult.query.filter_by(payroll_month="2026-07", employee_id="5").one()
         result.less_hours_minutes = 60
         result.less_hours_deduction = Decimal("672.22")
+        result.lop_deduction = Decimal("123.00")
+        result.manual_adjustment = Decimal("-25.00")
+        result.pf_employee = Decimal("1620.00")
+        result.esi_employee = Decimal("103.00")
+        result.professional_tax = Decimal("200.00")
+        result.tds = Decimal("350.00")
+        result.final_salary = Decimal("12345.00")
+        result.opening_leave = Decimal("1.25")
+        result.closing_leave = Decimal("3.75")
         details = list(result.detail_json or [])
         details[0] = {**details[0], "shortage_minutes": 165}
         result.detail_json = details
         db.session.commit()
 
     login(client)
-    text = pdf_text(client.get("/reports/2026-07/attendance-summary-monthly.pdf").data)
+    text = pdf_text(client.get(f"/reports/2026-07/{report}").data)
     order = [text.index(label) for label in (
-        "Paid Working Days", "Total Paid Days", "Week Offs", "LOP Days",
-        "Leave Balance", "Leave Carry Forwarded", "Less Hours", "Adjustment",
+        "Status", "Opening Leave Balance",
+        "Days in Month", "Leave Earned This Month",
+        "Paid Working Days", "Leave Encashed",
+        "Week Offs", "LOP Days",
+        "Leave Used This Month", "Leave Carried Forward to Next Month",
+        "Total Paid Days", "Less Hours",
+        "Over Time", "Adjustment",
     )]
-    assert order == sorted(order), "day counts, then leave, then attendance time"
+    assert order == sorted(order)
+    assert re.search(r"Opening Leave Balance\s+1\.25", text)
+    assert re.search(r"Leave Carried Forward to Next Month\s+3\.75", text)
     assert "1h 00m" in text
     assert "2h 45m short" in text
     assert "Less Hours Deduction" not in text
-    assert pdf_money(Decimal("672.22")) not in text
-    # Overtime and adjustment share the final row.
-    assert text.index("Over Time") < text.index("Adjustment")
+    calendar, salary_summary = text.split("Draft Salary Summary (INR)", 1)
+    assert "2h 45m short" in calendar and "672.22" not in calendar
+    assert re.search(r"Paid Salary \(After Loss of Pay\)\s+29,877\.00", salary_summary)
+    assert re.search(r"Short Hours\s+672\.22", salary_summary)
+    assert re.search(r"Adjustment \(\+/-\)\s+-25\.00", salary_summary)
+    assert re.search(r"PF Deduction\s+1,620\.00\s+ESIC Deduction\s+103\.00", salary_summary)
+    assert re.search(r"Professional Tax\s+200\.00\s+TDS\s+350\.00", salary_summary)
+    assert re.search(r"Net Pay\s+12,345\.00", salary_summary)
+    for label in ("Overtime", "Leave Encashment", "Loan", "Advance Salary"):
+        assert label in salary_summary
 
 
 def test_attendance_summary_status_badges_keep_status_readable(client, app):
@@ -4916,7 +4943,7 @@ def test_accrual_is_not_credited_for_leave_that_was_withdrawn(app):
         by_date, result = seed_boundary_month("2026-11", 2026, 11, absent_days={7, 9})
         paid = (Decimal(result.paid_working_days) + Decimal(result.week_offs)
                 + Decimal(result.paid_leaves) + Decimal(result.holidays or 0))
-        expected = (paid / Decimal(30) * Decimal(2)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        expected = min(Decimal("2"), paid / Decimal(28) * Decimal(2)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
         assert Decimal(result.leave_earned) == expected
         assert Decimal(result.lop_days) > 0
 
