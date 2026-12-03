@@ -202,6 +202,14 @@ def statutory_for_employee(employee, earned_basic, contracted_salary, earned_gro
     return pf, esi
 
 
+def cost_to_company(monthly_salary, pf, esi, pt, include_annual_bonus=False):
+    monthly_cost = monthly_salary + pf["employer"] + pf["admin"] + pf["edli"] + esi["employer"]
+    annual_cost = monthly_cost * 12
+    if include_annual_bonus:
+        annual_cost += monthly_salary - pf["employee"] - esi["employee"] - pt
+    return monthly_cost, annual_cost
+
+
 def statutory_rule_rows():
     """Settings-page rows for the statutory rates."""
     rows = []

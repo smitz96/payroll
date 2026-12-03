@@ -1,3 +1,3 @@
 # Current Version
 
-V1.24
+V1.25

@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 
 from werkzeug.security import generate_password_hash
@@ -66,7 +67,43 @@ def test_module_user_is_limited_to_assigned_pages(client, app):
 
     assert client.get("/holidays").status_code == 403
     assert client.get("/settings").status_code == 403
+    assert client.post("/settings/salary-calculator", data={"gross_salary": "18000"}).status_code == 403
     assert client.get("/settings/security").status_code == 200
+
+
+def test_salary_calculator_estimates_pay_and_ctc_without_creating_an_employee(client, app, monkeypatch):
+    class December2026(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 3, tzinfo=tz)
+
+    monkeypatch.setattr("routes.settings.datetime", December2026)
+    login(client)
+    url = "/settings/salary-calculator"
+    page = client.get(url)
+    assert page.status_code == 200
+    assert b">Salary Calculator</span>" in page.data
+
+    response = client.post(url, data={
+        "gross_salary": "18000",
+        "basic_salary": "13700",
+        "pf_enabled": "on",
+        "esic_enabled": "on",
+        "annual_bonus": "on",
+    })
+    assert response.status_code == 200
+    text = response.get_data(as_text=True)
+    for amount in ("16,053.00", "1,644.00", "103.00", "446.00", "200.00", "20,228.00", "2,58,789.00"):
+        assert amount in text
+
+    fallback = client.post(url, data={"gross_salary": "45000", "pf_enabled": "on", "esic_enabled": "on"})
+    assert "41,800.00" in fallback.get_data(as_text=True)
+    invalid = client.post(url, data={"gross_salary": "18000", "basic_salary": "19000"})
+    assert b"Basic salary cannot exceed monthly gross salary." in invalid.data
+    assert b"Monthly take-home" not in invalid.data
+    with app.app_context():
+        assert Employee.query.count() == 0
+        assert SalaryRecord.query.count() == 0
 
 
 def test_payroll_and_finalization_are_separate_permissions(client, app):

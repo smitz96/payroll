@@ -1,8 +1,12 @@
 # Version History
 
-## V1.24
+## V1.25
 
 Current version.
+
+- Added a Salary Calculator below Settings in the System menu. Enter monthly gross salary and optional Basic to estimate take-home pay before TDS, employee and employer PF and ESIC, Professional Tax, monthly employer cost, and annual CTC. The calculator uses the app's payroll rules and does not create employee or payroll records.
+
+## V1.24
 
 - Monthly payroll summaries subtract fractional leave credited against unpaid days from LOP Days and add the same amount to Total Paid Days. The adjustment is capped at the available LOP days. Net pay already includes the credit.
 

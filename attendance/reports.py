@@ -25,6 +25,7 @@ from attendance.settings import COMPANY_ADDRESS
 from attendance.statutory import (
     PROFESSIONAL_TAX_SLABS,
     STATUTORY_RULES,
+    cost_to_company,
     esi_contributions,
     esi_covered,
     esi_coverage_wage,
@@ -1814,13 +1815,11 @@ def yearly_ctc(salary_record, employee, result=None):
         if employee and employee.esic_enabled and esi_covered_this_month else {
         "employee": Decimal("0"), "employer": Decimal("0"),
     }
-    annual_cost = (
-        monthly_salary + pf["employer"] + pf["admin"] + pf["edli"] + esi["employer"]
-    ) * Decimal("12")
-    bonus = Decimal("0")
-    if employee and employee.annual_ctc_bonus_enabled:
-        bonus = monthly_salary - pf["employee"] - esi["employee"] - professional_tax(monthly_salary)
-    return money(annual_cost + bonus)
+    _, annual_cost = cost_to_company(
+        monthly_salary, pf, esi, professional_tax(monthly_salary),
+        include_annual_bonus=bool(employee and employee.annual_ctc_bonus_enabled),
+    )
+    return money(annual_cost)
 
 
 def slip_attendance_metrics(month, result):

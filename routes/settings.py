@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from tempfile import NamedTemporaryFile
 from pathlib import Path
 
@@ -12,11 +13,12 @@ from werkzeug.utils import secure_filename
 from attendance import db
 from attendance.authentication import MODULES, change_password, current_username, login_required, require_permission, validate_new_password
 from attendance.backups import build_full_backup_archive, restore_full_backup_archive
-from attendance.models import AuditLog, User
+from attendance.models import AuditLog, Employee, User
+from attendance.payroll_rules import round_net_pay
 from attendance.settings import daily_bonus_rule_rows, leave_rule_rows, monthly_rule_rows
 from attendance.shifts import all_shifts, shift_times
-from attendance.statutory import statutory_rule_rows
-from attendance.utils import app_version, format_ist_datetime
+from attendance.statutory import cost_to_company, professional_tax, statutory_for_employee, statutory_rule_rows, statutory_rules_for
+from attendance.utils import IST, app_version, display_month, format_ist_datetime
 
 bp = Blueprint("settings", __name__, url_prefix="/settings")
 RESET_CONFIRMATION_TEXT = "permanently delete"
@@ -119,6 +121,57 @@ def index():
         statutory_rules=statutory_rule_rows(),
         about=about,
     )
+
+
+def calculator_amount(value, label):
+    try:
+        amount = Decimal(value)
+    except InvalidOperation:
+        raise ValueError(f"Enter a valid {label}.") from None
+    if not amount.is_finite() or not 0 <= amount <= Decimal("9999999999.99"):
+        raise ValueError(f"Enter a valid {label}.")
+    if amount != amount.quantize(Decimal("0.01")):
+        raise ValueError(f"Enter {label} with up to two decimal places.")
+    return amount
+
+
+@bp.route("/salary-calculator", methods=["GET", "POST"])
+@login_required
+def salary_calculator():
+    require_permission("settings")
+    month = datetime.now(IST).strftime("%Y-%m")
+    defaults = {"gross_salary": "", "basic_salary": "", "pf_enabled": "on", "esic_enabled": "on"}
+    form = request.form if request.method == "POST" else defaults
+    estimate = None
+    error = None
+    if request.method == "POST":
+        try:
+            gross = calculator_amount(form.get("gross_salary", "").strip(), "monthly gross salary")
+            if not gross:
+                raise ValueError("Monthly gross salary must be greater than zero.")
+            basic_input = form.get("basic_salary", "").strip()
+            basic = calculator_amount(basic_input, "Basic salary") if basic_input else gross
+            if basic > gross:
+                raise ValueError("Basic salary cannot exceed monthly gross salary.")
+        except ValueError as exc:
+            error = str(exc)
+        else:
+            employee = Employee(
+                basic_salary=basic,
+                pf_enabled=form.get("pf_enabled") == "on",
+                esic_enabled=form.get("esic_enabled") == "on",
+            )
+            pf, esi = statutory_for_employee(employee, basic, gross, gross, statutory_rules_for(month))
+            pt = professional_tax(gross)
+            net, round_off = round_net_pay(gross - pf["employee"] - esi["employee"] - pt)
+            monthly_ctc, annual_ctc = cost_to_company(
+                gross, pf, esi, pt, include_annual_bonus=form.get("annual_bonus") == "on",
+            )
+            estimate = {
+                "gross": gross, "basic": basic, "net": net, "round_off": round_off,
+                "pf": pf, "esi": esi, "pt": pt, "monthly_ctc": monthly_ctc, "annual_ctc": annual_ctc,
+            }
+    return render_template("salary_calculator.html", form=form, estimate=estimate, error=error, month_label=display_month(month))
 
 
 @bp.route("/security", methods=["GET", "POST"])

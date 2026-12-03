@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">Salary Calculator</h1>
+<p class="text-muted">Estimate take-home pay and cost to company for a full month using the app's {{ month_label }} payroll rules. Take-home is before TDS and personal deductions.</p>
+
+<div class="row g-3">
+  <div class="col-lg-4">
+    <form method="post" class="tool-panel">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+      <div class="mb-3">
+        <label class="form-label" for="grossSalary">Monthly gross salary (₹)</label>
+        <input class="form-control" id="grossSalary" name="gross_salary" type="number" min="0.01" max="9999999999.99" step="0.01" inputmode="decimal" value="{{ form.get('gross_salary', '') }}" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="basicSalary">Monthly Basic salary (₹)</label>
+        <input class="form-control" id="basicSalary" name="basic_salary" type="number" min="0" max="9999999999.99" step="0.01" inputmode="decimal" value="{{ form.get('basic_salary', '') }}" aria-describedby="basicSalaryHelp">
+        <div class="form-text" id="basicSalaryHelp">Leave blank to use the full gross salary as Basic. Enter the actual Basic to estimate a salary with a separate breakup.</div>
+      </div>
+      <label class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="pf_enabled" {% if form.get('pf_enabled') == 'on' %}checked{% endif %}>
+        <span class="form-check-label">Apply PF</span>
+      </label>
+      <label class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="esic_enabled" {% if form.get('esic_enabled') == 'on' %}checked{% endif %}>
+        <span class="form-check-label">Apply ESIC for eligible salary</span>
+      </label>
+      <label class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" name="annual_bonus" {% if form.get('annual_bonus') == 'on' %}checked{% endif %}>
+        <span class="form-check-label">Include annual CTC bonus</span>
+      </label>
+      <button class="btn btn-primary" type="submit">Calculate</button>
+    </form>
+  </div>
+  {% if estimate %}
+  <div class="col-lg-8">
+    <section class="tool-panel" aria-labelledby="salaryEstimate">
+      <h2 class="section-title" id="salaryEstimate">Salary estimate</h2>
+      <div class="metrics mb-3">
+        <div class="metric"><span>Monthly take-home</span><strong>₹{{ estimate.net|money }}</strong></div>
+        <div class="metric"><span>Monthly employer cost</span><strong>₹{{ estimate.monthly_ctc|money }}</strong></div>
+        <div class="metric"><span>Annual CTC</span><strong>₹{{ estimate.annual_ctc|money }}</strong></div>
+      </div>
+      <p class="text-muted">Monthly gross ₹{{ estimate.gross|money }} · Basic used ₹{{ estimate.basic|money }}</p>
+      <div class="table-responsive">
+        <table class="table table-sm smart-table mb-0">
+          <thead><tr><th scope="col">Monthly contributions</th><th scope="col" class="text-end">Employee deduction</th><th scope="col" class="text-end">Employer cost</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">PF</th><td class="text-end">₹{{ estimate.pf.employee|money }}</td><td class="text-end">₹{{ estimate.pf.employer|money }}</td></tr>
+            <tr><th scope="row">ESIC</th><td class="text-end">₹{{ estimate.esi.employee|money }}</td><td class="text-end">₹{{ estimate.esi.employer|money }}</td></tr>
+            <tr><th scope="row">Professional Tax</th><td class="text-end">₹{{ estimate.pt|money }}</td><td class="text-end">—</td></tr>
+            <tr><th scope="row">PF administration</th><td class="text-end">—</td><td class="text-end">₹{{ estimate.pf.admin|money }}</td></tr>
+            <tr><th scope="row">EDLI</th><td class="text-end">—</td><td class="text-end">₹{{ estimate.pf.edli|money }}</td></tr>
+            {% if estimate.round_off %}
+            <tr><th scope="row">Take-home round-off</th><td class="text-end">₹{{ estimate.round_off|money }}</td><td class="text-end">—</td></tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
