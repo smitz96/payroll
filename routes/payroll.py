@@ -27,6 +27,7 @@ from attendance.statutory import PROFESSIONAL_TAX_SLABS, STATUTORY_RULES
 from attendance.utils import LEAVE_DAY_PRECISION, money_text, review_items, decimal_money, display_month, is_valid_payroll_month, minutes_to_duration, minutes_to_working_day_shortage, money
 from attendance.wage_groups import (
     GROUP_LABELS,
+    MONTHLY,
     any_group_finalized,
     employee_locked,
     finalize_group,
@@ -703,6 +704,9 @@ def month(month):
     # GET would create a junk PayrollMonth row keyed on the bad string.
     if not is_valid_payroll_month(month):
         abort(404)
+    if request.method == "POST" and request.form.get("action") == "finalize":
+        # Serialize finalization and Force Leaves updates to the same draft.
+        db.session.execute(db.text("BEGIN IMMEDIATE"))
     payroll_month = ensure_month(month)
     if request.method == "POST":
         action = request.form.get("action")
@@ -715,6 +719,13 @@ def month(month):
                 group = normalize_group(request.form.get("wage_group"))
                 if not group:
                     flash("Select the wage type to finalize.", "danger")
+                    return redirect(url_for("payroll.month", month=month))
+                if group == MONTHLY and PayrollResult.query.filter(
+                    PayrollResult.payroll_month == month,
+                    PayrollResult.payroll_rule_type == MONTHLY,
+                    PayrollResult.force_leave_days != payroll_month.force_leave_days,
+                ).first():
+                    flash("Force Leaves changed. Recalculate Monthly payroll before finalizing.", "danger")
                     return redirect(url_for("payroll.month", month=month))
                 summary_path, attendance_path = save_finalized_csv_exports(month)
                 finalize_group(payroll_month, group, current_username(), f"saved {summary_path.name}, {attendance_path.name}")

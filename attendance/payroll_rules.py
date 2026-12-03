@@ -59,6 +59,9 @@ class MonthlyPayrollRule(PayrollRule):
         overrides = overrides or {}
         salary = Decimal(salary_record.salary)
         salary_days = Decimal(salary_days_for_month(salary_record.payroll_month))
+        payroll_month = db.session.get(PayrollMonth, salary_record.payroll_month)
+        uses_carry_forward = salary_record.payroll_month >= LEAVE_ACCRUAL_CHANGE_MONTH
+        force_leave_days = Decimal(payroll_month.force_leave_days or 0) if payroll_month and uses_carry_forward else Decimal("0")
         daily_rate = salary / salary_days
         hourly_rate = daily_rate / Decimal(CFG["MONTHLY_RATE_HOURS_PER_DAY"])
         quarter_rate = hourly_rate / Decimal(4)
@@ -136,13 +139,12 @@ class MonthlyPayrollRule(PayrollRule):
             taken = sum((Decimal(str(row["leave_used"])) for _r, _o, row in rows), Decimal("0"))
             comp_off = sum((comp_off_for(row) for _r, _o, row in rows), Decimal("0"))
             attendance_credit = full + half + not_working
-            uses_carry_forward = salary_record.payroll_month >= LEAVE_ACCRUAL_CHANGE_MONTH
             if not uses_carry_forward and attendance_credit >= Decimal(days_in_month - 2):
                 earned = Decimal(str(CFG["LEAVE_EARNED_PER_MONTH"]))
             else:
                 eligible_leave = min(opening_balance, taken) if uses_carry_forward else taken
                 earned = calculate_monthly_leave_earned(
-                    attendance_credit + eligible_leave, days_in_month, salary_record.payroll_month
+                    attendance_credit + eligible_leave + force_leave_days, days_in_month, salary_record.payroll_month
                 )
             return earned + comp_off
 
@@ -264,7 +266,6 @@ class MonthlyPayrollRule(PayrollRule):
         loan = Decimal(getattr(salary_record, "loan", Decimal("0")) or 0) + loan_installment_for_employee(salary_record.employee_id, salary_record.payroll_month)
         loan_pending = loan_pending_after_month_for_employee(salary_record.employee_id, salary_record.payroll_month)
         advance = advance_deduction_for_employee(salary_record.employee_id, salary_record.payroll_month)
-        payroll_month = PayrollMonth.query.filter_by(month=salary_record.payroll_month).first()
         global_leave_encashment = bool(payroll_month and payroll_month.encash_all_leaves)
         leave_encashment_days = Decimal("0")
         fractional_leave_days = Decimal("0")
@@ -354,6 +355,7 @@ class MonthlyPayrollRule(PayrollRule):
             leave_encashment_amount=money(leave_encashment),
             fractional_leave_days=fractional_leave_days,
             fractional_leave_amount=money(fractional_leave_amount),
+            force_leave_days=force_leave_days,
             loan_deduction=money(loan),
             loan_pending_amount=money(loan_pending),
             advance_deduction=money(advance),
@@ -1177,7 +1179,7 @@ def salary_days_for_month(payroll_month):
 
 def calculate_monthly_leave_earned(eligible_leave_days, days_in_month, payroll_month=None):
     adjusted_month = payroll_month and payroll_month >= LEAVE_ACCRUAL_CHANGE_MONTH
-    divisor = days_in_month - 2 if adjusted_month else days_in_month
+    divisor = CFG["LEAVE_ACCRUAL_DIVISOR"] if adjusted_month else days_in_month
     if divisor <= 0:
         return Decimal("0.0")
     earn_rate = Decimal(CFG["LEAVE_EARNED_PER_MONTH"])

@@ -9,9 +9,11 @@ def ensure_payroll_columns():
     additions = {
         "loan": {"deduction_start_month": "VARCHAR(7)"},
         "advance_salary": {"deduction_month": "VARCHAR(7)"},
+        "payroll_month": {"force_leave_days": "NUMERIC(8, 2) NOT NULL DEFAULT 0"},
         "payroll_result": {
             "fractional_leave_days": "NUMERIC(8, 2) DEFAULT 0",
             "fractional_leave_amount": "NUMERIC(12, 2) DEFAULT 0",
+            "force_leave_days": "NUMERIC(8, 2) NOT NULL DEFAULT 0",
         },
     }
     with db.engine.begin() as connection:
@@ -91,6 +93,7 @@ class PayrollMonth(db.Model):
     # employees is finalized); the per-group timestamps below are the source of truth.
     status = db.Column(db.String(32), default="DRAFT", nullable=False)
     encash_all_leaves = db.Column(db.Boolean, default=False, nullable=False)
+    force_leave_days = db.Column(db.Numeric(8, 2), default=0, nullable=False)
     attendance_submitted = db.Column(db.Boolean, default=False, nullable=False)
     finalized_at = db.Column(db.DateTime)
     monthly_finalized_at = db.Column(db.DateTime)
@@ -299,6 +302,7 @@ class PayrollResult(db.Model):
     leave_encashment_amount = db.Column(db.Numeric(12, 2), default=0)
     fractional_leave_days = db.Column(db.Numeric(8, 2), default=0)
     fractional_leave_amount = db.Column(db.Numeric(12, 2), default=0)
+    force_leave_days = db.Column(db.Numeric(8, 2), default=0, nullable=False)
     loan_deduction = db.Column(db.Numeric(12, 2), default=0)
     loan_pending_amount = db.Column(db.Numeric(12, 2), default=0)
     advance_deduction = db.Column(db.Numeric(12, 2), default=0)

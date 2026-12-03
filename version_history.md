@@ -1,8 +1,14 @@
 # Version History
 
-## V1.26
+## V1.27
 
 Current version.
+
+- Added Force Leaves below Holidays. The value is set per payroll month and can be edited while Monthly payroll is open.
+- From November 2026, regular Monthly leave accrual is twice the sum of worked days, paid weekly offs, holidays, carried-forward leave used, and Force Leaves, divided by 28. It is capped at two days and truncated to two decimals.
+- After Force Leaves changes, staff must recalculate Monthly payroll before finalizing it.
+
+## V1.26
 
 - From November 2026, Monthly leave accrual counts worked days, paid week offs, holidays and carried-forward leave actually used. It divides by calendar days minus two, caps regular accrual at two days, and truncates to two decimals.
 

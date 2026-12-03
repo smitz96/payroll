@@ -285,6 +285,46 @@ def test_november_leave_earned_this_month_does_not_increase_its_own_accrual(app)
         assert result.leave_earned == Decimal("1.85")
 
 
+def test_force_leaves_updates_draft_monthly_accrual_and_rejects_a_locked_month(client, app):
+    month = "2026-11"
+    with app.app_context():
+        seed(
+            month=month, holidays=(7, 9, 10),
+            minutes={day: None for day in (7, 9, 10, 11, 12, 13, 14)},
+        )
+        db.session.get(PayrollMonth, month).attendance_submitted = True
+        db.session.commit()
+        result, _days = calculate(month)
+        assert result.leave_earned == Decimal("1.85")
+    client.post("/login", data={"username": "admin", "password": "12345"})
+    force_url = "/holidays/force-leaves"
+    assert b'aria-label="Force Leaves for November 2026"' in client.get(force_url).data
+    unknown = client.post(force_url, data={"month": "2026-12", "days": "1.50"}, follow_redirects=True)
+    assert b"can only be edited for a draft month" in unknown.data
+    saved = client.post(force_url, data={"month": month, "days": "1.50"}, follow_redirects=True)
+    assert b"Force Leaves saved" in saved.data
+
+    payroll_url = f"/payroll/{month}"
+    finalize = {"action": "finalize", "wage_group": "MONTHLY", "admin_password": "12345"}
+    stale = client.post(payroll_url, data=finalize, follow_redirects=True)
+    assert b"Recalculate Monthly payroll before finalizing" in stale.data
+    client.post(payroll_url, data={"action": "recheck_holidays", "wage_group": "MONTHLY"})
+    with app.app_context():
+        result = PayrollResult.query.filter_by(payroll_month=month, employee_id="5").one()
+        assert result.force_leave_days == Decimal("1.50")
+        assert result.leave_earned == Decimal("1.96")
+        assert result.paid_working_days == Decimal("18")
+        assert result.holidays == 3
+        # The Monthly wage group can be locked while Daily payroll remains open.
+        db.session.get(PayrollMonth, month).monthly_finalized_at = datetime.utcnow()
+        db.session.commit()
+    blocked = client.post(force_url, data={"month": month, "days": "2"}, follow_redirects=True)
+    assert b"can only be edited for a draft month" in blocked.data
+    with app.app_context():
+        assert db.session.get(PayrollMonth, "2026-12") is None
+        assert db.session.get(PayrollMonth, month).force_leave_days == Decimal("1.50")
+
+
 @pytest.mark.parametrize(
     "opening, credited, closing",
     [("1.96", "0.46", "1.50"), ("0.46", "0.46", "0.00"), ("1.50", "0.00", "1.50")],

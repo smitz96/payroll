@@ -95,8 +95,8 @@ def test_leave_earning_from_november_uses_adjusted_calendar_days_and_caps_at_ful
     assert calculate_monthly_leave_earned(Decimal("27.5"), 30, november) == Decimal("1.96")
     assert calculate_monthly_leave_earned(Decimal("28"), 30, november) == Decimal("2")
     assert calculate_monthly_leave_earned(Decimal("30"), 30, november) == Decimal("2")
-    assert calculate_monthly_leave_earned(Decimal("15"), 31, "2026-12") == Decimal("1.03")
-    assert calculate_monthly_leave_earned(Decimal("26"), 28, "2027-02") == Decimal("2")
+    assert calculate_monthly_leave_earned(Decimal("15"), 31, "2026-12") == Decimal("1.07")
+    assert calculate_monthly_leave_earned(Decimal("26"), 28, "2027-02") == Decimal("1.85")
     assert calculate_monthly_leave_earned(Decimal("28"), 30, "2026-10") == Decimal("1.86")
 
 

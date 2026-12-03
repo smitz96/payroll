@@ -1,6 +1,6 @@
 # SMARTfill Attendance & Payroll Management
 
-Current version: V1.26
+Current version: V1.27
 
 SMARTfill is a local Flask and SQLite web application for importing monthly attendance, maintaining employee wages, calculating Monthly and Daily payroll, preserving leave balances, and opening auditable payroll PDF reports.
 
@@ -112,7 +112,7 @@ Every value above lives in `attendance/settings.py` and is shown, with its effec
 
 ## Leave
 
-- Earned from November 2026: 2 × (worked days + paid week offs + holidays + carried-forward leave actually used) ÷ (calendar days minus 2). Regular accrual is capped at 2 days and truncated to two decimals. Compensatory leave is added separately.
+- Earned from November 2026: 2 × (worked days + paid week offs + holidays + carried-forward leave actually used + Force Leaves for the month) ÷ 28. Set Force Leaves from the People menu while Monthly payroll is open. Regular accrual is capped at 2 days and truncated to two decimals. Compensatory leave is added separately.
 - Taken in half-day steps: a balance of 1.38 covers 1 day and keeps 0.38; 1.92 covers 1.5.
 - Covers an absent day, the unworked half of a half day, and a day worked under the half-day minimum, oldest day first. A day set to `Unpaid Leave / LOP` by hand is never covered.
 - Sandwich rule: week offs between two unpaid days are charged to leave. The run between them may include holidays (absent Friday and Monday around a Saturday holiday and a Sunday off is sandwiched), but only the week offs are charged; holidays stay paid, and a holiday that was worked ends the run. With no balance behind it the day is loss of pay, and is shown as loss of pay rather than as leave.
