@@ -49,7 +49,7 @@ MONTHLY_RULE_LABELS = {
     "MONTHLY_RATE_HOURS_PER_DAY": ("Monthly wage rate divisor", "For less-hours and overtime only: monthly daily rate is divided by this many hours."),
     "DAILY_RATE_HOURS_PER_DAY": ("Daily wage rate divisor", "For less-hours and overtime only: daily wage rate is divided by this many hours."),
     "OVERTIME_MULTIPLIER": ("Overtime multiplier", "Overtime is paid at this multiple of the ordinary hourly rate."),
-    "LEAVE_EARNED_PER_MONTH": ("Leave earned per full month", "From November 2026, prorate by paid days over calendar days minus two. Cap regular accrual at the full rate and truncate to two decimals."),
+    "LEAVE_EARNED_PER_MONTH": ("Leave earned per full month", "From November 2026, count worked days, paid week offs, holidays and carried-forward leave actually used. Divide by calendar days minus two, cap regular accrual at the full rate and truncate to two decimals."),
     "MAX_SESSION_MINUTES": ("Maximum overnight session", "An In/Out pair that crosses midnight and runs longer than this is flagged as a punch error instead of being paid. Long same-day shifts are unaffected."),
 }
 
@@ -122,7 +122,8 @@ def daily_bonus_rule_rows():
 # checking payroll goes looking for it.
 LEAVE_RULES = [
     ("Earned each month", f"{MONTHLY_RULES['LEAVE_EARNED_PER_MONTH']} days",
-     "From November 2026, multiply the monthly rate by paid days divided by calendar days minus two. "
+     "From November 2026, multiply the monthly rate by worked days, paid week offs, holidays and "
+     "carried-forward leave actually used, divided by calendar days minus two. "
      "Cap regular accrual at the full rate and truncate to two decimals. Compensatory leave is added separately."),
     ("Taken in", "Half-day steps",
      "A balance is floored to the nearest half day before it can cover anything: 1.38 days "

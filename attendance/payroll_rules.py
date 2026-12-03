@@ -126,13 +126,7 @@ class MonthlyPayrollRule(PayrollRule):
             return rows
 
         def accrual_for(rows):
-            """Leave earned from the days that ended up paid, plus any comp off.
-
-            Counted exactly as the month's totals are, so the basis is the same
-            figure the payslip shows as total paid days. A half day worked with the
-            other half taken as leave contributes 0.5 here and 0.5 through
-            `leave_used`; adding its paid_day of 1 as well would count it twice.
-            """
+            """Accrue regular leave from attendance and eligible paid leave, plus comp off."""
             full = sum((Decimal("1") for _r, _o, row in rows
                         if row["status"] in FULL_DAY_PRESENT_STATUSES), Decimal("0"))
             half = sum((Decimal("0.5") for _r, _o, row in rows
@@ -142,24 +136,18 @@ class MonthlyPayrollRule(PayrollRule):
             taken = sum((Decimal(str(row["leave_used"])) for _r, _o, row in rows), Decimal("0"))
             comp_off = sum((comp_off_for(row) for _r, _o, row in rows), Decimal("0"))
             attendance_credit = full + half + not_working
-            if (
-                salary_record.payroll_month < LEAVE_ACCRUAL_CHANGE_MONTH
-                and attendance_credit >= Decimal(days_in_month - 2)
-            ):
+            uses_carry_forward = salary_record.payroll_month >= LEAVE_ACCRUAL_CHANGE_MONTH
+            if not uses_carry_forward and attendance_credit >= Decimal(days_in_month - 2):
                 earned = Decimal(str(CFG["LEAVE_EARNED_PER_MONTH"]))
             else:
+                eligible_leave = min(opening_balance, taken) if uses_carry_forward else taken
                 earned = calculate_monthly_leave_earned(
-                    attendance_credit + taken, days_in_month, salary_record.payroll_month
+                    attendance_credit + eligible_leave, days_in_month, salary_record.payroll_month
                 )
             return earned + comp_off
 
-        # The accrual is pro-rated by the days that end up paid, but how many days end
-        # up paid depends on how much leave there was to spend, which is the accrual
-        # itself. Settling it in one pass left the figure computed from a paid-day
-        # count that predated the leave it granted, so it read low for anyone who used
-        # leave and high for anyone whose leave was later withdrawn. Iterate instead:
-        # spending more leave can only raise the paid-day count, which can only raise
-        # the accrual, so the figure climbs and settles rather than oscillating.
+        # Settle accrual against the leave actually applied to attendance. Applying
+        # more eligible leave can only increase accrual, up to the monthly cap.
         leave_earned = Decimal("0")
         classified_rows = settle_leave(leave_earned)
         for _pass in range(LEAVE_ACCRUAL_MAX_PASSES):

@@ -1,8 +1,12 @@
 # Version History
 
-## V1.25
+## V1.26
 
 Current version.
+
+- From November 2026, Monthly leave accrual counts worked days, paid week offs, holidays and carried-forward leave actually used. It divides by calendar days minus two, caps regular accrual at two days, and truncates to two decimals.
+
+## V1.25
 
 - Added a Salary Calculator below Settings in the System menu. Enter monthly gross salary and optional Basic to estimate take-home pay before TDS, employee and employer PF and ESIC, Professional Tax, monthly employer cost, and annual CTC. The calculator uses the app's payroll rules and does not create employee or payroll records.
 

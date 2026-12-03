@@ -2564,17 +2564,17 @@ def test_sandwich_leave_with_no_balance_behind_it_is_shown_as_loss_of_pay(app):
     with app.app_context():
         by_date, result = seed_boundary_month("2026-11", 2026, 11, absent_days={7, 9})
 
-        # November accrual covers 7 and 8 November. The following absence is unpaid.
+        # The accrued leave pays for 7 November and half of 8 November.
         assert by_date["2026-11-09"] == "Full Day LOP"
-        assert by_date["2026-11-08"] == "Sandwich Leave"
+        assert by_date["2026-11-08"] == "Half-Day Paid Leave / Half-Day LOP"
         # Leave used never exceeds what was available, and what is left carries over.
         available = Decimal(result.opening_leave) + Decimal(result.leave_earned)
         assert Decimal(result.leave_used) <= available
         assert Decimal(result.closing_leave) == available - Decimal(result.leave_used)
         # The paid-day identity holds: nothing is counted as paid that was not paid.
         assert (Decimal(result.paid_working_days) + Decimal(result.week_offs)
-                + Decimal(result.paid_leaves) + Decimal(result.holidays or 0)) == total_paid_days(result)
-        assert Decimal(result.leave_used) == Decimal(result.paid_leaves)
+                + result.paid_leave_days_with_credit + Decimal(result.holidays or 0)) == total_paid_days(result)
+        assert result.leave_used == result.paid_leaves + result.fractional_leave_days
 
 
 # --- Final salary report split into per-wage-group attendance summaries ---
@@ -4950,9 +4950,9 @@ def test_accrual_is_not_credited_for_leave_that_was_withdrawn(app):
     """A sandwich day with no balance behind it is loss of pay, so it earns nothing."""
     with app.app_context():
         by_date, result = seed_boundary_month("2026-11", 2026, 11, absent_days={7, 9})
-        paid = (Decimal(result.paid_working_days) + Decimal(result.week_offs)
-                + Decimal(result.paid_leaves) + Decimal(result.holidays or 0))
-        expected = min(Decimal("2"), paid / Decimal(28) * Decimal(2)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
+        eligible = (Decimal(result.paid_working_days) + Decimal(result.week_offs)
+                    + Decimal(result.holidays or 0) + min(result.opening_leave, result.paid_leaves))
+        expected = min(Decimal("2"), eligible / Decimal(28) * Decimal(2)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
         assert Decimal(result.leave_earned) == expected
         assert Decimal(result.lop_days) > 0
 

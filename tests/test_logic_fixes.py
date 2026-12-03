@@ -270,6 +270,21 @@ def test_november_leave_cap_can_cover_the_last_half_day(app):
         assert days["2026-11-14"]["attendance_status"] == "Paid Leave"
 
 
+def test_november_leave_earned_this_month_does_not_increase_its_own_accrual(app):
+    month = "2026-11"
+    with app.app_context():
+        seed(
+            month=month,
+            opening=Decimal("0"),
+            holidays=(7, 9, 10),
+            minutes={day: None for day in (7, 9, 10, 11, 12, 13, 14)},
+        )
+        result, _days = calculate(month)
+        assert result.paid_working_days == Decimal("18")
+        assert result.paid_leaves == Decimal("1.50")
+        assert result.leave_earned == Decimal("1.85")
+
+
 @pytest.mark.parametrize(
     "opening, credited, closing",
     [("1.96", "0.46", "1.50"), ("0.46", "0.46", "0.00"), ("1.50", "0.00", "1.50")],
