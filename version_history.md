@@ -1,8 +1,12 @@
 # Version History
 
-## V1.23
+## V1.24
 
 Current version.
+
+- Monthly payroll summaries subtract fractional leave credited against unpaid days from LOP Days and add the same amount to Total Paid Days. The adjustment is capped at the available LOP days. Net pay already includes the credit.
+
+## V1.23
 
 - From November 2026, automatic fractional leave counts as leave used, and its daily-rate value is included in paid salary. Manual and global leave encashment remain separate.
 - The Monthly Attendance Summary ends with the attendance calendar. The separate salary slip shows the paid salary and deductions.

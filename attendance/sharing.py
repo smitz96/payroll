@@ -66,7 +66,7 @@ def whatsapp_share(month, employee_id, salary, result, is_finalized, total_paid_
     if daily:
         lines.append(f"Days worked: {days(result.paid_working_days)}")
     else:
-        lines.append(f"Loss of pay: {days(result.lop_days)} day(s)")
+        lines.append(f"Loss of pay: {days(result.lop_days_after_leave_credit)} day(s)")
         lines.append(f"Leave used: {days(result.leave_used)} · Leave balance: {days(result.closing_leave)}")
     lines.append(f"Less hours: {minutes_to_duration(result.less_hours_minutes or 0)}")
     lines.append(f"Overtime: {minutes_to_duration(result.payable_ot_minutes or 0)}")

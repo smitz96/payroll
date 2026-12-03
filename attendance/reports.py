@@ -166,7 +166,7 @@ def total_paid_days(result):
     return (
         Decimal(result.paid_working_days or 0)
         + Decimal(result.week_offs or 0)
-        + Decimal(result.paid_leaves or 0)
+        + result.paid_leave_days_with_credit
         + Decimal(result.holidays or 0)
     )
 
@@ -222,8 +222,8 @@ def payroll_summary_csv(month):
             total_paid_days(result) if result and result.final_salary is not None else "",
             result.full_days if result and result.final_salary is not None else "",
             result.half_days if result and result.final_salary is not None else "",
-            result.paid_leaves if result and result.final_salary is not None else "",
-            result.lop_days if result and result.final_salary is not None else "",
+            result.paid_leave_days_with_credit if result and result.final_salary is not None else "",
+            result.lop_days_after_leave_credit if result and result.final_salary is not None else "",
             result.opening_leave if result and result.final_salary is not None else "",
             result.leave_earned if result and result.final_salary is not None else "",
             result.leave_used if result and result.final_salary is not None else "",
@@ -513,9 +513,9 @@ def payroll_summary_rows(month, wage_group):
             result.paid_working_days,
             result.holidays,
             result.week_offs,
-            result.paid_leaves,
+            result.paid_leave_days_with_credit,
             total_paid_days(result),
-            result.lop_days,
+            result.lop_days_after_leave_credit,
             pdf_minutes_money(result.payable_ot_minutes, result.ot_amount),
             pdf_minutes_money(result.less_hours_minutes, result.less_hours_deduction),
             pdf_money(compliance_deduction),
@@ -934,8 +934,8 @@ def employee_salary_summary_rows(salary, result):
         ["Total Paid Days", total_paid_days(result)],
         ["Full Days", result.full_days],
         ["Half Days", result.half_days],
-        ["Paid Leave", result.paid_leaves],
-        ["LOP Days", result.lop_days],
+        ["Paid Leave", result.paid_leave_days_with_credit],
+        ["LOP Days", result.lop_days_after_leave_credit],
         ["Leave Balance", result.opening_leave],
         ["Leave Earned This Month", result.leave_earned],
         ["Leave Used This Month", result.leave_used],
@@ -1020,7 +1020,7 @@ def employee_compact_summary_rows(salary, result):
         ["Base Salary", pdf_money(salary.salary) if salary else "N/A", "Wage Type", salary.salary_type if salary else "N/A"],
         ["Status", status_badge(result.calculation_status), "Days in Month", payroll_month_days(result.payroll_month)],
         ["Paid Working Days", result.paid_working_days, "Week Offs", result.week_offs],
-        ["Total Paid Days", total_paid_days(result), "LOP Days", result.lop_days],
+        ["Total Paid Days", total_paid_days(result), "LOP Days", result.lop_days_after_leave_credit],
         ["Leave Balance", result.opening_leave, "Leave Earned This Month", result.leave_earned],
         ["Leave Used This Month", result.leave_used, "Leave Carry Forwarded", result.closing_leave],
         ["Less Hours Deduction", pdf_money(result.less_hours_deduction), "Over Time", pdf_money(result.ot_amount)],
@@ -1049,7 +1049,7 @@ def monthly_attendance_summary_rows(salary, result):
         ["Status", status_badge(result.calculation_status), "Opening Leave Balance", result.opening_leave],
         ["Days in Month", payroll_month_days(result.payroll_month), "Leave Earned This Month", result.leave_earned],
         ["Paid Working Days", result.paid_working_days, "Leave Encashed", leave_days(result.leave_encashment_days)],
-        ["Week Offs", result.week_offs, "LOP Days", result.lop_days],
+        ["Week Offs", result.week_offs, "LOP Days", result.lop_days_after_leave_credit],
         ["Leave Used This Month", result.leave_used, "Leave Carried Forward to Next Month", result.closing_leave],
         ["Total Paid Days", total_paid_days(result), "Less Hours", minutes_to_duration(result.less_hours_minutes or 0)],
         ["Over Time", pdf_money(result.ot_amount), "Adjustment", pdf_money(result.manual_adjustment)],
@@ -1836,9 +1836,9 @@ def slip_attendance_metrics(month, result):
         ("Days in Month", str(payroll_month_days(month))),
         ("Payable Days", str(leave_days(total_paid_days(result)))),
         ("Present Days", str(leave_days(Decimal(result.paid_working_days or 0)))),
-        ("Loss of Pay Days", str(leave_days(Decimal(result.lop_days or 0)))),
+        ("Loss of Pay Days", str(leave_days(result.lop_days_after_leave_credit))),
         ("Week-Offs & Holidays", str(leave_days(weekoffs + holidays))),
-        ("Paid-Leave Days", str(leave_days(Decimal(result.paid_leaves or 0)))),
+        ("Paid-Leave Days", str(leave_days(result.paid_leave_days_with_credit))),
     ]
 
 
@@ -2339,7 +2339,7 @@ def department_attendance_row(result, employee, month, wage_group):
     if wage_group == "DAILY":
         return common + [result.holidays, bonus_absence_text(result), bonus_short_text(result), result.calculation_status]
     return common + [
-        result.lop_days, result.leave_used, result.leave_earned, result.closing_leave,
+        result.lop_days_after_leave_credit, result.leave_used, result.leave_earned, result.closing_leave,
         result.calculation_status,
     ]
 
@@ -2359,7 +2359,7 @@ def department_totals_row(members, wage_group):
         return ["", label, "Total", "", paid, week_offs, total_paid, holidays,
                 minutes_to_duration(absence), "", ""]
     return ["", label, "Total", "", paid, week_offs, total_paid,
-            day_total(lambda r: r.lop_days), day_total(lambda r: r.leave_used),
+            day_total(lambda r: r.lop_days_after_leave_credit), day_total(lambda r: r.leave_used),
             day_total(lambda r: r.leave_earned), day_total(lambda r: r.closing_leave), ""]
 
 
@@ -2512,8 +2512,8 @@ def salary_register_rows(month):
             salary.name,
             result.paid_working_days,
             result.week_offs,
-            result.lop_days,
-            result.paid_leaves,
+            result.lop_days_after_leave_credit,
+            result.paid_leave_days_with_credit,
             money(basic), money(hra), money(allowance),
             money(basic * ratio), money(hra * ratio), money(allowance * ratio),
             money(result.ot_amount),

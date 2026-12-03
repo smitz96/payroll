@@ -312,6 +312,19 @@ class PayrollResult(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     __table_args__ = (db.UniqueConstraint("payroll_month", "employee_id", name="uq_result_month_employee"),)
 
+    @property
+    def leave_credit_against_lop(self):
+        """Credit only the unpaid days available, without changing the payroll amounts."""
+        return min(Decimal(self.fractional_leave_days or 0), Decimal(self.lop_days or 0))
+
+    @property
+    def lop_days_after_leave_credit(self):
+        return Decimal(self.lop_days or 0) - self.leave_credit_against_lop
+
+    @property
+    def paid_leave_days_with_credit(self):
+        return Decimal(self.paid_leaves or 0) + self.leave_credit_against_lop
+
 
 class AuditLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)

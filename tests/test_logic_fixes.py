@@ -301,6 +301,8 @@ def test_november_credits_only_the_fraction_after_leave_is_used(client, app, ope
         assert result.leave_encashment_days == 0
         assert result.leave_encashment_amount == 0
         assert result.fractional_leave_days == Decimal(credited)
+        assert result.lop_days_after_leave_credit == 0
+        assert result.paid_leave_days_with_credit == Decimal("2.00")
         assert result.fractional_leave_amount == Decimal(credited) * 1000
         assert paid_monthly_salary(salary, result) == Decimal("30000") + result.fractional_leave_amount
         assert result.closing_leave == Decimal(closing)

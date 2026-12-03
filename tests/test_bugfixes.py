@@ -2808,6 +2808,26 @@ def test_monthly_summary_uses_requested_column_order(client, app, report):
         assert removed not in text
 
 
+def test_monthly_attendance_summary_applies_fractional_leave_to_lop_days(client, app):
+    with app.app_context():
+        seed_two_wage_groups()
+        result = PayrollResult.query.filter_by(payroll_month="2026-07", employee_id="5").one()
+        result.paid_working_days = Decimal("16")
+        result.week_offs = 5
+        result.holidays = 3
+        result.paid_leaves = Decimal("1.50")
+        result.leave_used = Decimal("1.82")
+        result.lop_days = Decimal("4.50")
+        result.fractional_leave_days = Decimal("0.32")
+        db.session.commit()
+
+    login(client)
+    text = pdf_text(client.get("/reports/2026-07/employee/5/attendance-summary.pdf").data)
+    assert re.search(r"LOP Days\s+4\.18", text)
+    assert re.search(r"Total Paid Days\s+25\.82", text)
+    assert re.search(r"Leave Used This Month\s+1\.82", text)
+
+
 def test_attendance_summary_status_badges_keep_status_readable(client, app):
     with app.app_context():
         seed_two_wage_groups()

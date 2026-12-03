@@ -68,7 +68,7 @@
   <div class="metric"><span>Absence this month</span><strong>{{ bonus_absence_duration }}</strong></div>
   <div class="metric"><span>Attendance bonus</span><strong>{% if bonus_ignored %}Excluded{% else %}{{ (result.attendance_bonus_percent or 0)|percent }}% / {{ result.attendance_bonus_amount|money }}{% endif %}</strong></div>
   {% else %}
-  <div class="metric"><span>LOP days</span><strong>{{ result.lop_days }}</strong></div>
+  <div class="metric"><span>LOP days</span><strong>{{ result.lop_days_after_leave_credit }}</strong></div>
   <div class="metric"><span>Leave used</span><strong>{{ result.leave_used }}</strong></div>
   <div class="metric"><span>Leave earned</span><strong>{{ result.leave_earned }}</strong></div>
   <div class="metric"><span>Leave carried forward</span><strong>{{ result.closing_leave }}</strong><small>Redeemable as leave: {{ redeemable_closing_leave }}</small></div>
